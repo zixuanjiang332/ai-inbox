@@ -5,11 +5,11 @@ interface CapturePanelProps {
   busy: boolean;
   onCaptureText: (text: string) => Promise<boolean> | boolean | void;
   onImportFiles?: (paths: string[]) => Promise<void> | void;
+  onCaptureError?: (message: string) => void;
 }
 
 type RuntimeFile = File & {
   path?: unknown;
-  webkitRelativePath?: string;
 };
 
 function normalizeSelectedPaths(selected: string | string[] | null): string[] {
@@ -19,23 +19,27 @@ function normalizeSelectedPaths(selected: string | string[] | null): string[] {
   return selected ? [selected] : [];
 }
 
+function isAbsoluteNativePath(path: string): boolean {
+  return /^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(path);
+}
+
 function extractRuntimeFilePaths(files: FileList | File[] | null | undefined): string[] {
   return Array.from(files ?? []).flatMap((file) => {
     const runtimeFile = file as RuntimeFile;
-    if (typeof runtimeFile.path === "string" && runtimeFile.path.trim().length > 0) {
-      return [runtimeFile.path.trim()];
-    }
-    if (
-      typeof runtimeFile.webkitRelativePath === "string" &&
-      runtimeFile.webkitRelativePath.trim().length > 0
-    ) {
-      return [runtimeFile.webkitRelativePath.trim()];
+    if (typeof runtimeFile.path === "string") {
+      const path = runtimeFile.path.trim();
+      return isAbsoluteNativePath(path) ? [path] : [];
     }
     return [];
   });
 }
 
-export default function CapturePanel({ busy, onCaptureText, onImportFiles }: CapturePanelProps) {
+export default function CapturePanel({
+  busy,
+  onCaptureText,
+  onImportFiles,
+  onCaptureError,
+}: CapturePanelProps) {
   const [text, setText] = useState("");
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -51,11 +55,19 @@ export default function CapturePanel({ busy, onCaptureText, onImportFiles }: Cap
   }
 
   async function handleClipboard() {
-    const value = (await navigator.clipboard.readText()).trim();
-    if (!value) {
+    if (!navigator.clipboard?.readText) {
+      onCaptureError?.("Could not read clipboard.");
       return;
     }
-    await onCaptureText(value);
+    try {
+      const value = (await navigator.clipboard.readText()).trim();
+      if (!value) {
+        return;
+      }
+      await onCaptureText(value);
+    } catch {
+      onCaptureError?.("Could not read clipboard.");
+    }
   }
 
   async function handleFilePicker() {

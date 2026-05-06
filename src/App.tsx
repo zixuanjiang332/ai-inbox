@@ -70,10 +70,17 @@ export default function App() {
     setBusy(true);
     setError(null);
     try {
-      const importedItems = await Promise.all(paths.map((path) => createFileItem(path)));
-      setItems((current) => [...importedItems, ...current]);
-    } catch (importError) {
-      setError(importError instanceof Error ? importError.message : String(importError));
+      const results = await Promise.allSettled(paths.map((path) => createFileItem(path)));
+      const importedItems = results.flatMap((result) =>
+        result.status === "fulfilled" ? [result.value] : [],
+      );
+      if (importedItems.length > 0) {
+        setItems((current) => [...importedItems, ...current]);
+      }
+      const failedCount = results.length - importedItems.length;
+      if (failedCount > 0) {
+        setError(`${failedCount} ${failedCount === 1 ? "file" : "files"} failed to import.`);
+      }
     } finally {
       setBusy(false);
     }
@@ -108,6 +115,7 @@ export default function App() {
             busy={busy}
             onCaptureText={handleCaptureText}
             onImportFiles={handleImportFiles}
+            onCaptureError={setError}
           />
         )}
         {activeView === "Today" && <TodayView items={items} />}

@@ -73,6 +73,43 @@ describe("CapturePanel", () => {
     expect(onCaptureText).not.toHaveBeenCalled();
   });
 
+  it("reports clipboard read failures", async () => {
+    vi.mocked(navigator.clipboard.readText).mockRejectedValue(new Error("denied"));
+    const onCaptureText = vi.fn();
+    const onCaptureError = vi.fn();
+    render(
+      <CapturePanel
+        onCaptureText={onCaptureText}
+        onCaptureError={onCaptureError}
+        busy={false}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Save clipboard" }));
+
+    expect(onCaptureText).not.toHaveBeenCalled();
+    expect(onCaptureError).toHaveBeenCalledWith("Could not read clipboard.");
+  });
+
+  it("reports unsupported clipboard reads", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
+    });
+    const onCaptureError = vi.fn();
+    render(
+      <CapturePanel
+        onCaptureText={vi.fn()}
+        onCaptureError={onCaptureError}
+        busy={false}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Save clipboard" }));
+
+    expect(onCaptureError).toHaveBeenCalledWith("Could not read clipboard.");
+  });
+
   it("calls import files with selected paths when handler is provided", async () => {
     const onImportFiles = vi.fn();
     vi.mocked(open).mockResolvedValue(["C:/tmp/one.pdf", "C:/tmp/two.txt"]);
@@ -103,5 +140,43 @@ describe("CapturePanel", () => {
     });
 
     expect(onImportFiles).toHaveBeenCalledWith(["C:/tmp/note.txt"]);
+  });
+
+  it("ignores browser-only relative paths during drop", () => {
+    const onImportFiles = vi.fn();
+    const file = new File(["content"], "note.txt", { type: "text/plain" });
+    Object.defineProperty(file, "webkitRelativePath", {
+      value: "folder/note.txt",
+    });
+    render(
+      <CapturePanel onCaptureText={vi.fn()} onImportFiles={onImportFiles} busy={false} />,
+    );
+
+    fireEvent.drop(screen.getByLabelText("Capture text").closest("form")!, {
+      dataTransfer: {
+        files: [file],
+      },
+    });
+
+    expect(onImportFiles).not.toHaveBeenCalled();
+  });
+
+  it("ignores relative nonstandard file paths during drop", () => {
+    const onImportFiles = vi.fn();
+    const file = new File(["content"], "note.txt", { type: "text/plain" });
+    Object.defineProperty(file, "path", {
+      value: "folder/note.txt",
+    });
+    render(
+      <CapturePanel onCaptureText={vi.fn()} onImportFiles={onImportFiles} busy={false} />,
+    );
+
+    fireEvent.drop(screen.getByLabelText("Capture text").closest("form")!, {
+      dataTransfer: {
+        files: [file],
+      },
+    });
+
+    expect(onImportFiles).not.toHaveBeenCalled();
   });
 });
