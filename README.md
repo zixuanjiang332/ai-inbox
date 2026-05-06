@@ -6,12 +6,12 @@ A local-first Windows app that turns screenshots, clipboard text, files, and rem
 
 ## What It Does
 
-- Copy anything, press a shortcut, save it to your AI Inbox.
-- Drop screenshots, images, PDFs, Word docs, and downloaded files.
+- Capture pasted text and save clipboard text from the Inbox UI.
+- Track screenshots, images, PDFs, Word docs, and downloaded files with local metadata.
 - Extract text from images with OCR.
 - Generate summaries, tags, todos, and reminder suggestions.
 - Search everything locally.
-- Works without an API key; gets smarter with OpenAI-compatible APIs or Ollama.
+- Configure OpenAI-compatible API or Ollama provider settings for later AI execution.
 - Keeps your data on your Windows PC by default.
 
 ## Current MVP Scope
@@ -38,6 +38,7 @@ A local-first Windows app that turns screenshots, clipboard text, files, and rem
 
 ```bash
 npm install
+npm run verify
 npm run build
 npm run test
 cargo test --manifest-path src-tauri/Cargo.toml
