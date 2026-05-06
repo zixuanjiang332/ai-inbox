@@ -45,7 +45,14 @@ mod tests {
 
     #[test]
     fn scans_files_in_watch_folder() {
-        let dir = std::env::temp_dir().join("ai-inbox-watch-test");
+        let dir = std::env::temp_dir().join(format!(
+            "ai-inbox-watch-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let file_path = dir.join("message.txt");
         std::fs::write(&file_path, "hello").unwrap();

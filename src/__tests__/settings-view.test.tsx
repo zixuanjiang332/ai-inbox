@@ -70,26 +70,29 @@ describe("SettingsView", () => {
   });
 
   it("scans the typed watched folder and reports imported items", async () => {
-    vi.mocked(ingestFolderOnce).mockResolvedValue([
-      {
-        id: "file-1",
-        sourceType: "file",
-        sourceLabel: "message.txt",
-        title: "message.txt",
-        summary: "Imported file",
-        extractedText: "hello",
-        originalText: "",
-        filePath: "C:/Users/PC/Inbox/message.txt",
-        createdAt: "2026-05-06T12:00:00Z",
-        updatedAt: "2026-05-06T12:00:00Z",
-        status: "pending",
-        importance: "normal",
-        errorMessage: null,
-        tags: [],
-        todos: [],
-        reminders: [],
-      },
-    ]);
+    vi.mocked(ingestFolderOnce).mockResolvedValue({
+      items: [
+        {
+          id: "file-1",
+          sourceType: "file",
+          sourceLabel: "message.txt",
+          title: "message.txt",
+          summary: "Imported file",
+          extractedText: "hello",
+          originalText: "",
+          filePath: "C:/Users/PC/Inbox/message.txt",
+          createdAt: "2026-05-06T12:00:00Z",
+          updatedAt: "2026-05-06T12:00:00Z",
+          status: "pending",
+          importance: "normal",
+          errorMessage: null,
+          tags: [],
+          todos: [],
+          reminders: [],
+        },
+      ],
+      failedCount: 0,
+    });
     render(<SettingsView />);
 
     await userEvent.type(screen.getByLabelText("Folder path"), "C:/Users/PC/Inbox");
@@ -97,6 +100,58 @@ describe("SettingsView", () => {
 
     expect(ingestFolderOnce).toHaveBeenCalledWith("C:/Users/PC/Inbox");
     expect(await screen.findByRole("status")).toHaveTextContent("Imported 1 item");
+  });
+
+  it("reports partial folder scan failures", async () => {
+    vi.mocked(ingestFolderOnce).mockResolvedValue({
+      items: [
+        {
+          id: "file-1",
+          sourceType: "file",
+          sourceLabel: "message.txt",
+          title: "message.txt",
+          summary: "Imported file",
+          extractedText: "hello",
+          originalText: "",
+          filePath: "C:/Users/PC/Inbox/message.txt",
+          createdAt: "2026-05-06T12:00:00Z",
+          updatedAt: "2026-05-06T12:00:00Z",
+          status: "pending",
+          importance: "normal",
+          errorMessage: null,
+          tags: [],
+          todos: [],
+          reminders: [],
+        },
+        {
+          id: "file-2",
+          sourceType: "file",
+          sourceLabel: "notes.txt",
+          title: "notes.txt",
+          summary: "Imported file",
+          extractedText: "notes",
+          originalText: "",
+          filePath: "C:/Users/PC/Inbox/notes.txt",
+          createdAt: "2026-05-06T12:00:00Z",
+          updatedAt: "2026-05-06T12:00:00Z",
+          status: "pending",
+          importance: "normal",
+          errorMessage: null,
+          tags: [],
+          todos: [],
+          reminders: [],
+        },
+      ],
+      failedCount: 1,
+    });
+    render(<SettingsView />);
+
+    await userEvent.type(screen.getByLabelText("Folder path"), "C:/Users/PC/Inbox");
+    await userEvent.click(screen.getByRole("button", { name: "Scan folder now" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Imported 2 items, 1 failed",
+    );
   });
 
   it("disables folder scanning when the path is empty", () => {

@@ -3,14 +3,21 @@ use crate::errors::AppResult;
 use crate::models::{CreateTextItem, HydratedInboxItem, InboxItem};
 use crate::processor;
 use rusqlite::Connection;
+use serde::Serialize;
 use std::io::{Error, ErrorKind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::State;
 use tauri_plugin_notification::NotificationExt;
 
 pub struct AppState {
     pub conn: Mutex<Connection>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FolderIngestResult {
+    pub items: Vec<InboxItem>,
+    pub failed_count: usize,
 }
 
 pub fn create_text_item_in_state(
@@ -87,6 +94,26 @@ fn folder_scan_io_error_message(error: &Error) -> String {
             "AI Inbox does not have permission to read this folder.".to_string()
         }
         _ => "Could not scan watched folder.".to_string(),
+    }
+}
+
+pub fn ingest_files_once_in_state(
+    state: &AppState,
+    files: Vec<PathBuf>,
+) -> FolderIngestResult {
+    let mut items = Vec::new();
+    let mut failed_count = 0;
+
+    for file in files {
+        match create_file_item_in_state(state, file.display().to_string()) {
+            Ok(item) => items.push(item),
+            Err(_) => failed_count += 1,
+        }
+    }
+
+    FolderIngestResult {
+        items,
+        failed_count,
     }
 }
 
@@ -209,14 +236,11 @@ pub fn validate_watch_folder(path: String) -> Result<String, String> {
 pub fn ingest_folder_once(
     state: State<'_, AppState>,
     path: String,
-) -> Result<Vec<InboxItem>, String> {
+) -> Result<FolderIngestResult, String> {
     let folder = crate::watchers::normalize_watch_path(&path)?;
     let files = crate::watchers::scan_folder_once(&folder)
         .map_err(|error| folder_scan_io_error_message(&error))?;
-    files
-        .into_iter()
-        .map(|file| create_file_item_in_state(&state, file.display().to_string()))
-        .collect::<Result<Vec<_>, _>>()
+    Ok(ingest_files_once_in_state(&state, files))
 }
 
 #[tauri::command]
@@ -344,5 +368,32 @@ mod tests {
             folder_scan_io_error_message(&Error::new(ErrorKind::Other, "os path detail")),
             "Could not scan watched folder."
         );
+    }
+
+    #[test]
+    fn folder_ingest_preserves_successes_and_counts_failures() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        let state = AppState {
+            conn: Mutex::new(conn),
+        };
+        let file_path = std::env::temp_dir().join(format!(
+            "ai-inbox-folder-ingest-{}-{}.txt",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(&file_path, "hello").unwrap();
+        let missing_path = file_path.with_file_name("missing-folder-ingest-file.txt");
+
+        let result = ingest_files_once_in_state(&state, vec![file_path.clone(), missing_path]);
+
+        assert_eq!(result.items.len(), 1);
+        assert_eq!(result.failed_count, 1);
+        assert_eq!(list_items_in_state(&state).unwrap().len(), 1);
+
+        std::fs::remove_file(file_path).unwrap();
     }
 }

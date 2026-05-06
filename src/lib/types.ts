@@ -95,3 +95,13 @@ export interface BackendHydratedInboxItem extends BackendInboxItem {
     status: "scheduled" | "sent" | "cancelled";
   }>;
 }
+
+export interface BackendFolderIngestResult {
+  items: BackendInboxItem[];
+  failed_count: number;
+}
+
+export interface FolderIngestResult {
+  items: InboxItem[];
+  failedCount: number;
+}

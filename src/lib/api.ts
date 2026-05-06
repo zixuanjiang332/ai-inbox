@@ -1,8 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  BackendFolderIngestResult,
   BackendHydratedInboxItem,
   BackendInboxItem,
   CreateTextItemRequest,
+  FolderIngestResult,
   InboxItem,
 } from "./types";
 
@@ -74,9 +76,12 @@ export async function validateWatchFolder(path: string): Promise<string> {
   return invoke<string>("validate_watch_folder", { path });
 }
 
-export async function ingestFolderOnce(path: string): Promise<InboxItem[]> {
-  const items = await invoke<BackendInboxItem[]>("ingest_folder_once", { path });
-  return items.map(fromBackendItem);
+export async function ingestFolderOnce(path: string): Promise<FolderIngestResult> {
+  const result = await invoke<BackendFolderIngestResult>("ingest_folder_once", { path });
+  return {
+    items: result.items.map(fromBackendItem),
+    failedCount: result.failed_count,
+  };
 }
 
 export async function previewNotification(title: string, body: string): Promise<void> {

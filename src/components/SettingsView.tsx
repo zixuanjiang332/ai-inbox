@@ -63,11 +63,13 @@ export default function SettingsView() {
     setWatchFolderStatus({ kind: "info", message: "Scanning folder" });
 
     try {
-      const items = await ingestFolderOnce(watchFolderPath);
-      const itemLabel = items.length === 1 ? "item" : "items";
+      const result = await ingestFolderOnce(watchFolderPath);
+      const itemLabel = result.items.length === 1 ? "item" : "items";
+      const failureMessage =
+        result.failedCount > 0 ? `, ${result.failedCount} failed` : "";
       setWatchFolderStatus({
         kind: "success",
-        message: `Imported ${items.length} ${itemLabel}`,
+        message: `Imported ${result.items.length} ${itemLabel}${failureMessage}`,
       });
     } catch (error) {
       setWatchFolderStatus({ kind: "error", message: errorMessage(error) });

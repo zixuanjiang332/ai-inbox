@@ -83,19 +83,22 @@ describe("ingestFolderOnce", () => {
       importance: "normal",
       error_message: null,
     };
-    vi.mocked(invoke).mockResolvedValue([backendItem]);
+    vi.mocked(invoke).mockResolvedValue({ items: [backendItem], failed_count: 1 });
 
-    const items = await ingestFolderOnce("C:/tmp");
+    const result = await ingestFolderOnce("C:/tmp");
 
     expect(invoke).toHaveBeenCalledWith("ingest_folder_once", { path: "C:/tmp" });
-    expect(items).toMatchObject([
-      {
-        id: "file-1",
-        sourceType: "file",
-        sourceLabel: "message.txt",
-        filePath: "C:/tmp/message.txt",
-      },
-    ]);
+    expect(result).toMatchObject({
+      failedCount: 1,
+      items: [
+        {
+          id: "file-1",
+          sourceType: "file",
+          sourceLabel: "message.txt",
+          filePath: "C:/tmp/message.txt",
+        },
+      ],
+    });
   });
 });
 
