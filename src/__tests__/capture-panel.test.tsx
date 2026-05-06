@@ -1,9 +1,27 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { open } from "@tauri-apps/plugin-dialog";
 import CapturePanel from "../components/CapturePanel";
 
+vi.mock("@tauri-apps/plugin-dialog", () => ({
+  open: vi.fn(),
+}));
+
 describe("CapturePanel", () => {
+  beforeEach(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        readText: vi.fn(),
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("submits non-empty text", async () => {
     const onCaptureText = vi.fn().mockResolvedValue(undefined);
     render(<CapturePanel onCaptureText={onCaptureText} busy={false} />);
@@ -35,14 +53,55 @@ describe("CapturePanel", () => {
     expect(screen.getByLabelText("Capture text")).toHaveValue("保留这段失败的输入");
   });
 
-  it("calls import files with an empty path list placeholder when handler is provided", async () => {
+  it("captures non-empty clipboard text", async () => {
+    vi.mocked(navigator.clipboard.readText).mockResolvedValue("  copied reminder  ");
+    const onCaptureText = vi.fn().mockResolvedValue(undefined);
+    render(<CapturePanel onCaptureText={onCaptureText} busy={false} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Save clipboard" }));
+
+    expect(onCaptureText).toHaveBeenCalledWith("copied reminder");
+  });
+
+  it("ignores empty clipboard text", async () => {
+    vi.mocked(navigator.clipboard.readText).mockResolvedValue("   ");
+    const onCaptureText = vi.fn();
+    render(<CapturePanel onCaptureText={onCaptureText} busy={false} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Save clipboard" }));
+
+    expect(onCaptureText).not.toHaveBeenCalled();
+  });
+
+  it("calls import files with selected paths when handler is provided", async () => {
     const onImportFiles = vi.fn();
+    vi.mocked(open).mockResolvedValue(["C:/tmp/one.pdf", "C:/tmp/two.txt"]);
     render(
       <CapturePanel onCaptureText={vi.fn()} onImportFiles={onImportFiles} busy={false} />,
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Import files" }));
 
-    expect(onImportFiles).toHaveBeenCalledWith([]);
+    expect(open).toHaveBeenCalledWith({ multiple: true, directory: false });
+    expect(onImportFiles).toHaveBeenCalledWith(["C:/tmp/one.pdf", "C:/tmp/two.txt"]);
+  });
+
+  it("imports file paths exposed during drop", () => {
+    const onImportFiles = vi.fn();
+    const file = new File(["content"], "note.txt", { type: "text/plain" });
+    Object.defineProperty(file, "path", {
+      value: "C:/tmp/note.txt",
+    });
+    render(
+      <CapturePanel onCaptureText={vi.fn()} onImportFiles={onImportFiles} busy={false} />,
+    );
+
+    fireEvent.drop(screen.getByLabelText("Capture text").closest("form")!, {
+      dataTransfer: {
+        files: [file],
+      },
+    });
+
+    expect(onImportFiles).toHaveBeenCalledWith(["C:/tmp/note.txt"]);
   });
 });

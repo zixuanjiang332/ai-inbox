@@ -5,7 +5,7 @@ import SearchView from "./components/SearchView";
 import SettingsView from "./components/SettingsView";
 import Sidebar from "./components/Sidebar";
 import TodayView from "./components/TodayView";
-import { createTextItem, listItems, processItem } from "./lib/api";
+import { createFileItem, createTextItem, listItems, processItem } from "./lib/api";
 import { fixtureItems } from "./lib/fixtures";
 import type { InboxItem } from "./lib/types";
 
@@ -66,6 +66,19 @@ export default function App() {
     }
   }
 
+  async function handleImportFiles(paths: string[]) {
+    setBusy(true);
+    setError(null);
+    try {
+      const importedItems = await Promise.all(paths.map((path) => createFileItem(path)));
+      setItems((current) => [...importedItems, ...current]);
+    } catch (importError) {
+      setError(importError instanceof Error ? importError.message : String(importError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const subtitles: Record<string, string> = {
     Inbox: "Capture screenshots, clipboard text, files, and reminders.",
     Today: "Open todos, scheduled reminders, and high-importance cards.",
@@ -90,7 +103,12 @@ export default function App() {
           </div>
         )}
         {activeView === "Inbox" && (
-          <InboxView items={items} busy={busy} onCaptureText={handleCaptureText} />
+          <InboxView
+            items={items}
+            busy={busy}
+            onCaptureText={handleCaptureText}
+            onImportFiles={handleImportFiles}
+          />
         )}
         {activeView === "Today" && <TodayView items={items} />}
         {activeView === "Pending" && <PendingView items={items} onRetry={handleRetry} />}

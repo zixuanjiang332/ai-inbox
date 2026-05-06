@@ -38,6 +38,11 @@ export async function createTextItem(input: CreateTextItemRequest): Promise<Inbo
   return fromBackendItem(item);
 }
 
+export async function createFileItem(path: string): Promise<InboxItem> {
+  const item = await invoke<BackendInboxItem>("create_file_item", { path });
+  return fromBackendItem(item);
+}
+
 export async function listItems(): Promise<InboxItem[]> {
   const items = await invoke<BackendInboxItem[]>("list_items");
   return items.map(fromBackendItem);
