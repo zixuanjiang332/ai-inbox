@@ -1,6 +1,11 @@
+mod commands;
 mod db;
 mod errors;
 mod models;
+
+use commands::AppState;
+use std::sync::Mutex;
+use tauri::Manager;
 
 pub fn run() {
     tauri::Builder::default()
@@ -9,6 +14,22 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let db_path = app
+                .path()
+                .app_data_dir()
+                .expect("failed to resolve app data directory")
+                .join("ai-inbox.sqlite3");
+            let conn = db::open_database(&db_path)?;
+            app.manage(AppState {
+                conn: Mutex::new(conn),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::create_text_item,
+            commands::list_items
+        ])
         .run(tauri::generate_context!())
         .expect("failed to run AI Inbox");
 }

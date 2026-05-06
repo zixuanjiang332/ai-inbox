@@ -58,3 +58,19 @@ export interface CreateTextItemRequest {
   sourceType: "manual_text" | "clipboard" | "notification_text";
   sourceLabel?: string;
 }
+
+export interface BackendInboxItem {
+  id: string;
+  source_type: SourceType;
+  source_label: string;
+  title: string;
+  summary: string;
+  extracted_text: string;
+  original_text: string;
+  file_path: string | null;
+  created_at: string;
+  updated_at: string;
+  status: ProcessingStatus;
+  importance: Importance;
+  error_message: string | null;
+}
