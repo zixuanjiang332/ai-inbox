@@ -103,7 +103,10 @@ fn process_item_with_conn(conn: &Connection, item_id: &str) -> AppResult<InboxIt
 
     let result = (|| {
         let item = db::get_item(conn, item_id)?;
-        let enrichment = processor::enrich_with_local_rules(&item.extracted_text);
+        let config = crate::providers::default_provider_config();
+        let enrichment =
+            crate::providers::enrich_with_provider_blocking(&config, &item.extracted_text, None)
+                .unwrap_or_else(|_| processor::enrich_with_local_rules(&item.extracted_text));
         db::apply_enrichment(conn, item_id, &enrichment)?;
         db::get_item(conn, item_id)
     })();

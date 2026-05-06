@@ -1,4 +1,5 @@
 use crate::models::{Enrichment, ProviderConfig, ProviderMode};
+use crate::processor;
 
 pub fn default_provider_config() -> ProviderConfig {
     ProviderConfig {
@@ -7,6 +8,51 @@ pub fn default_provider_config() -> ProviderConfig {
         model: None,
         local_only: true,
     }
+}
+
+pub fn enrich_with_provider_blocking(
+    config: &ProviderConfig,
+    text: &str,
+    api_key: Option<&str>,
+) -> Result<Enrichment, String> {
+    if config.local_only || matches!(config.mode, ProviderMode::Basic) {
+        return Ok(processor::enrich_with_local_rules(text));
+    }
+
+    let base_url = config
+        .base_url
+        .as_ref()
+        .ok_or_else(|| "Provider base URL is required".to_string())?;
+    let model = config
+        .model
+        .as_ref()
+        .ok_or_else(|| "Provider model is required".to_string())?;
+    let key = api_key.ok_or_else(|| "API key is required when cloud mode is enabled".to_string())?;
+    let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
+    let prompt = build_enrichment_prompt(text);
+
+    let response: serde_json::Value = reqwest::blocking::Client::new()
+        .post(url)
+        .bearer_auth(key)
+        .json(&serde_json::json!({
+            "model": model,
+            "messages": [
+                {"role": "system", "content": "Return strict JSON only."},
+                {"role": "user", "content": prompt}
+            ],
+            "temperature": 0.2
+        }))
+        .send()
+        .map_err(|error| error.to_string())?
+        .error_for_status()
+        .map_err(|error| error.to_string())?
+        .json()
+        .map_err(|error| error.to_string())?;
+
+    let content = response["choices"][0]["message"]["content"]
+        .as_str()
+        .ok_or_else(|| "Provider response did not include message content".to_string())?;
+    parse_provider_enrichment(content)
 }
 
 pub fn parse_provider_enrichment(json: &str) -> Result<Enrichment, String> {
@@ -48,5 +94,19 @@ mod tests {
             enrichment.tags,
             vec!["财务".to_string(), "提醒".to_string()]
         );
+    }
+
+    #[test]
+    fn local_only_config_uses_rules_without_network() {
+        let config = ProviderConfig {
+            mode: ProviderMode::OpenAiCompatible,
+            base_url: Some("https://api.example.com/v1".to_string()),
+            model: Some("example-model".to_string()),
+            local_only: true,
+        };
+
+        let enrichment =
+            enrich_with_provider_blocking(&config, "今晚提醒我提交周报", None).unwrap();
+        assert!(enrichment.summary.contains("周报"));
     }
 }
