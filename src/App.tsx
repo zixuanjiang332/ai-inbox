@@ -1,4 +1,8 @@
+import { fixtureItems } from "./lib/fixtures";
+
 export default function App() {
+  const itemCount = fixtureItems.length;
+
   return (
     <main className="app-shell">
       <aside className="sidebar">
@@ -11,12 +15,12 @@ export default function App() {
         <header className="topbar">
           <div>
             <h1>Inbox</h1>
-            <p>Capture screenshots, clipboard text, files, and reminders.</p>
+            <p>{itemCount} captured item ready for review.</p>
           </div>
         </header>
         <div className="empty-state">
-          <h2>Drop something into AI Inbox</h2>
-          <p>Captured items appear here immediately, then get summarized in the background.</p>
+          <h2>{fixtureItems[0].title}</h2>
+          <p>{fixtureItems[0].summary}</p>
         </div>
       </section>
     </main>
