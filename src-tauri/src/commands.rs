@@ -31,12 +31,12 @@ pub fn create_text_item(
     state: State<'_, AppState>,
     input: CreateTextItem,
 ) -> Result<InboxItem, String> {
-    create_text_item_in_state(&state, input).map_err(|error| error.to_string())
+    create_text_item_in_state(&state, input).map_err(|error| error.user_message().to_string())
 }
 
 #[tauri::command]
 pub fn list_items(state: State<'_, AppState>) -> Result<Vec<InboxItem>, String> {
-    list_items_in_state(&state).map_err(|error| error.to_string())
+    list_items_in_state(&state).map_err(|error| error.user_message().to_string())
 }
 
 #[cfg(test)]
