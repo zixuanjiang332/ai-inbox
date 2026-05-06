@@ -421,6 +421,9 @@ mod tests {
         assert_eq!(persisted.source_type, SourceType::File);
         assert_eq!(persisted.source_label, "File");
         assert_eq!(persisted.file_path, Some("C:\\Temp\\receipt.pdf".to_string()));
+
+        let listed = list_items(&conn).unwrap();
+        assert_eq!(listed[0].file_path, Some("C:\\Temp\\receipt.pdf".to_string()));
     }
 
     #[test]

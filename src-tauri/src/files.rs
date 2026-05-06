@@ -9,6 +9,13 @@ pub struct FileMetadata {
 
 pub fn read_file_metadata(path: &Path) -> std::io::Result<FileMetadata> {
     let metadata = std::fs::metadata(path)?;
+    if !metadata.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "path is not a file",
+        ));
+    }
+
     let file_name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())

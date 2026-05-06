@@ -3,6 +3,7 @@ use crate::errors::AppResult;
 use crate::models::{CreateTextItem, InboxItem};
 use crate::processor;
 use rusqlite::Connection;
+use std::io::{Error, ErrorKind};
 use std::path::Path;
 use std::sync::Mutex;
 use tauri::State;
@@ -29,14 +30,36 @@ pub fn list_items_in_state(state: &AppState) -> AppResult<Vec<InboxItem>> {
 }
 
 pub fn create_file_item_in_state(state: &AppState, path: String) -> Result<InboxItem, String> {
-    let text = crate::files::text_for_file_capture(Path::new(&path))
-        .map_err(|error| error.to_string())?;
+    let path = validate_file_import_path(&path)?;
+    let text = crate::files::text_for_file_capture(Path::new(path))
+        .map_err(|error| file_import_io_error_message(&error))?;
     let conn = state.conn.lock().map_err(|_| {
         crate::errors::AppError::InvalidRequest("Database connection is unavailable".to_string())
             .user_message()
             .to_string()
     })?;
-    db::insert_file_item(&conn, text, path).map_err(|error| error.user_message().to_string())
+    db::insert_file_item(&conn, text, path.to_string())
+        .map_err(|error| error.user_message().to_string())
+}
+
+fn validate_file_import_path(path: &str) -> Result<&str, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        Err("File path is required.".to_string())
+    } else {
+        Ok(trimmed)
+    }
+}
+
+fn file_import_io_error_message(error: &Error) -> String {
+    match error.kind() {
+        ErrorKind::NotFound => "File path was not found.".to_string(),
+        ErrorKind::PermissionDenied => {
+            "AI Inbox does not have permission to read this file.".to_string()
+        }
+        ErrorKind::InvalidInput => "Selected path is not a file.".to_string(),
+        _ => "Could not read file metadata.".to_string(),
+    }
 }
 
 pub fn process_item_in_state(state: &AppState, item_id: String) -> AppResult<InboxItem> {
@@ -141,5 +164,33 @@ mod tests {
         let items = list_items_in_state(&state).unwrap();
         assert_eq!(items[0].status, "processed");
         assert!(items[0].summary.contains("周报"));
+    }
+
+    #[test]
+    fn rejects_blank_file_import_path_before_reading_metadata() {
+        assert_eq!(validate_file_import_path("   ").unwrap_err(), "File path is required.");
+    }
+
+    #[test]
+    fn maps_file_import_io_errors_to_ui_safe_messages() {
+        assert_eq!(
+            file_import_io_error_message(&Error::new(ErrorKind::NotFound, "os path detail")),
+            "File path was not found."
+        );
+        assert_eq!(
+            file_import_io_error_message(&Error::new(
+                ErrorKind::PermissionDenied,
+                "os path detail",
+            )),
+            "AI Inbox does not have permission to read this file."
+        );
+        assert_eq!(
+            file_import_io_error_message(&Error::new(ErrorKind::InvalidInput, "os path detail")),
+            "Selected path is not a file."
+        );
+        assert_eq!(
+            file_import_io_error_message(&Error::new(ErrorKind::Other, "os path detail")),
+            "Could not read file metadata."
+        );
     }
 }

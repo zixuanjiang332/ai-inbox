@@ -32,7 +32,11 @@ export default function CapturePanel({ busy, onCaptureText, onImportFiles }: Cap
         rows={4}
       />
       <div className="capture-actions">
-        <button type="button" disabled={busy} onClick={() => onImportFiles?.([])}>
+        <button
+          type="button"
+          disabled={busy || !onImportFiles}
+          onClick={() => onImportFiles?.([])}
+        >
           Import files
         </button>
         <button type="submit" disabled={busy || text.trim().length === 0}>
