@@ -1,7 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { open } from "@tauri-apps/plugin-dialog";
+import { readFile } from "@tauri-apps/plugin-fs";
 import { createWorker } from "tesseract.js";
 import CapturePanel from "../components/CapturePanel";
 
@@ -9,6 +10,10 @@ type MockTesseractWorker = Awaited<ReturnType<typeof createWorker>>;
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn(),
+}));
+
+vi.mock("@tauri-apps/plugin-fs", () => ({
+  readFile: vi.fn(),
 }));
 
 vi.mock("tesseract.js", () => ({
@@ -48,6 +53,12 @@ describe("CapturePanel", () => {
     render(<CapturePanel onCaptureText={vi.fn()} busy={false} />);
 
     expect(screen.getByRole("button", { name: "Import files" })).toBeDisabled();
+  });
+
+  it("disables image OCR when no handler is provided", () => {
+    render(<CapturePanel onCaptureText={vi.fn()} busy={false} />);
+
+    expect(screen.getByRole("button", { name: "Import image OCR" })).toBeDisabled();
   });
 
   it("keeps text when capture reports failure", async () => {
@@ -148,8 +159,31 @@ describe("CapturePanel", () => {
       directory: false,
       filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "bmp"] }],
     });
+    expect(readFile).not.toHaveBeenCalled();
     expect(createWorker).not.toHaveBeenCalled();
     expect(onCaptureOcrText).not.toHaveBeenCalled();
+  });
+
+  it("resets OCR busy state after image picker cancellation", async () => {
+    let resolveOpen: (value: string | string[] | null) => void = () => {};
+    const openPromise = new Promise<string | string[] | null>((resolve) => {
+      resolveOpen = resolve;
+    });
+    vi.mocked(open).mockReturnValue(openPromise);
+    render(
+      <CapturePanel
+        onCaptureText={vi.fn()}
+        onCaptureOcrText={vi.fn()}
+        busy={false}
+      />,
+    );
+
+    const button = screen.getByRole("button", { name: "Import image OCR" });
+    await userEvent.click(button);
+    expect(button).toBeDisabled();
+
+    resolveOpen(null);
+    await waitFor(() => expect(button).not.toBeDisabled());
   });
 
   it("captures OCR text from a selected image", async () => {
@@ -158,7 +192,9 @@ describe("CapturePanel", () => {
       terminate: vi.fn().mockResolvedValue(undefined),
     };
     const onCaptureOcrText = vi.fn().mockResolvedValue(undefined);
+    const imageBytes = new Uint8Array([137, 80, 78, 71]);
     vi.mocked(open).mockResolvedValue("C:/Users/PC/Pictures/screenshot.png");
+    vi.mocked(readFile).mockResolvedValue(imageBytes);
     vi.mocked(createWorker).mockResolvedValue(worker as unknown as MockTesseractWorker);
     render(
       <CapturePanel
@@ -170,8 +206,18 @@ describe("CapturePanel", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Import image OCR" }));
 
-    expect(createWorker).toHaveBeenCalledWith("chi_sim+eng");
-    expect(worker.recognize).toHaveBeenCalledWith("C:/Users/PC/Pictures/screenshot.png");
+    expect(readFile).toHaveBeenCalledWith("C:/Users/PC/Pictures/screenshot.png");
+    expect(createWorker).toHaveBeenCalledWith("chi_sim+eng", undefined, {
+      workerPath: "/vendor/tesseract/worker.min.js",
+      corePath: "/vendor/tesseract-core",
+      langPath: "/vendor/tessdata/4.0.0_best_int",
+      workerBlobURL: false,
+      gzip: true,
+      cacheMethod: "write",
+    });
+    const recognizedImage = worker.recognize.mock.calls[0][0];
+    expect(recognizedImage).toBeInstanceOf(Blob);
+    expect(typeof recognizedImage).not.toBe("string");
     expect(worker.terminate).toHaveBeenCalled();
     expect(onCaptureOcrText).toHaveBeenCalledWith(
       expect.stringContaining("Image: screenshot.png"),
@@ -189,6 +235,7 @@ describe("CapturePanel", () => {
     const onCaptureOcrText = vi.fn();
     const onCaptureError = vi.fn();
     vi.mocked(open).mockResolvedValue("C:/Users/PC/Pictures/screenshot.png");
+    vi.mocked(readFile).mockResolvedValue(new Uint8Array([137, 80, 78, 71]));
     vi.mocked(createWorker).mockResolvedValue(worker as unknown as MockTesseractWorker);
     render(
       <CapturePanel

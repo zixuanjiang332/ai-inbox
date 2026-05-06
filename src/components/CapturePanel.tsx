@@ -1,5 +1,6 @@
 import { DragEvent, FormEvent, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { readFile } from "@tauri-apps/plugin-fs";
 import { createWorker } from "tesseract.js";
 import { createOcrCaptureText } from "../lib/ocr";
 
@@ -35,6 +36,33 @@ function extractRuntimeFilePaths(files: FileList | File[] | null | undefined): s
     }
     return [];
   });
+}
+
+const OCR_LANGUAGES = "chi_sim+eng";
+const OCR_WORKER_OPTIONS: NonNullable<Parameters<typeof createWorker>[2]> = {
+  workerPath: "/vendor/tesseract/worker.min.js",
+  corePath: "/vendor/tesseract-core",
+  langPath: "/vendor/tessdata/4.0.0_best_int",
+  workerBlobURL: false,
+  gzip: true,
+  cacheMethod: "write",
+};
+
+function getImageMimeType(path: string): string {
+  const extension = path.split(".").pop()?.toLowerCase();
+  switch (extension) {
+    case "png":
+      return "image/png";
+    case "jpg":
+    case "jpeg":
+      return "image/jpeg";
+    case "webp":
+      return "image/webp";
+    case "bmp":
+      return "image/bmp";
+    default:
+      return "application/octet-stream";
+  }
 }
 
 export default function CapturePanel({
@@ -90,6 +118,9 @@ export default function CapturePanel({
   }
 
   async function handleImagePicker() {
+    if (!onCaptureOcrText) {
+      return;
+    }
     let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
     setOcrBusy(true);
 
@@ -103,10 +134,12 @@ export default function CapturePanel({
         return;
       }
 
-      worker = await createWorker("chi_sim+eng");
-      const result = await worker.recognize(selected);
+      const imageBytes = await readFile(selected);
+      const image = new Blob([imageBytes], { type: getImageMimeType(selected) });
+      worker = await createWorker(OCR_LANGUAGES, undefined, OCR_WORKER_OPTIONS);
+      const result = await worker.recognize(image);
       const captureText = createOcrCaptureText(selected, result.data.text);
-      await onCaptureOcrText?.(captureText);
+      await onCaptureOcrText(captureText);
     } catch {
       onCaptureError?.("Could not read image text.");
     } finally {
@@ -159,7 +192,11 @@ export default function CapturePanel({
         >
           Import files
         </button>
-        <button type="button" disabled={busy || ocrBusy} onClick={handleImagePicker}>
+        <button
+          type="button"
+          disabled={busy || ocrBusy || !onCaptureOcrText}
+          onClick={handleImagePicker}
+        >
           Import image OCR
         </button>
         <button type="button" disabled={busy} onClick={handleClipboard}>
