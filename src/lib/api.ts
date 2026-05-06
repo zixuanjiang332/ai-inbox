@@ -4,7 +4,7 @@ import type { BackendInboxItem, CreateTextItemRequest, InboxItem } from "./types
 interface BackendCreateTextItemRequest {
   text: string;
   source_type: CreateTextItemRequest["sourceType"];
-  source_label?: string;
+  source_label: string | null;
 }
 
 function fromBackendItem(item: BackendInboxItem): InboxItem {
@@ -32,7 +32,7 @@ export async function createTextItem(input: CreateTextItemRequest): Promise<Inbo
   const backendInput: BackendCreateTextItemRequest = {
     text: input.text,
     source_type: input.sourceType,
-    source_label: input.sourceLabel,
+    source_label: input.sourceLabel ?? null,
   };
   const item = await invoke<BackendInboxItem>("create_text_item", { input: backendInput });
   return fromBackendItem(item);
