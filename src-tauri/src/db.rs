@@ -37,6 +37,8 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
 
         CREATE VIRTUAL TABLE IF NOT EXISTS inbox_items_fts
         USING fts5(id UNINDEXED, title, summary, extracted_text, original_text);
+
+        PRAGMA user_version = 1;
         "#,
     )?;
     Ok(())
@@ -71,7 +73,8 @@ pub fn insert_text_item(conn: &Connection, input: CreateTextItem) -> AppResult<I
         error_message: None,
     };
 
-    conn.execute(
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
         r#"
         INSERT INTO inbox_items (
             id, source_type, source_label, title, summary, extracted_text,
@@ -79,26 +82,33 @@ pub fn insert_text_item(conn: &Connection, input: CreateTextItem) -> AppResult<I
         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
         "#,
         params![
-            item.id,
+            item.id.as_str(),
             item.source_type.as_str(),
-            item.source_label,
-            item.title,
-            item.summary,
-            item.extracted_text,
-            item.original_text,
-            item.file_path,
-            item.created_at,
-            item.updated_at,
-            item.status,
-            item.importance,
-            item.error_message
+            item.source_label.as_str(),
+            item.title.as_str(),
+            item.summary.as_str(),
+            item.extracted_text.as_str(),
+            item.original_text.as_str(),
+            item.file_path.as_deref(),
+            item.created_at.as_str(),
+            item.updated_at.as_str(),
+            item.status.as_str(),
+            item.importance.as_str(),
+            item.error_message.as_deref()
         ],
     )?;
 
-    conn.execute(
+    tx.execute(
         "INSERT INTO inbox_items_fts (id, title, summary, extracted_text, original_text) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![item.id, item.title, item.summary, item.extracted_text, item.original_text],
+        params![
+            item.id.as_str(),
+            item.title.as_str(),
+            item.summary.as_str(),
+            item.extracted_text.as_str(),
+            item.original_text.as_str()
+        ],
     )?;
+    tx.commit()?;
 
     Ok(item)
 }
@@ -175,5 +185,16 @@ mod tests {
         let items = list_items(&conn).unwrap();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].id, item.id);
+    }
+
+    #[test]
+    fn migrate_sets_schema_version() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 1);
     }
 }
