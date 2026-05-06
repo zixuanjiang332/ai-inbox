@@ -84,20 +84,35 @@ pub fn process_item_in_state(state: &AppState, item_id: String) -> AppResult<Inb
     let conn = state.conn.lock().map_err(|_| {
         crate::errors::AppError::InvalidRequest("Database connection is unavailable".to_string())
     })?;
-    db::mark_item_processing(&conn, &item_id)?;
+    process_item_with_conn(&conn, &item_id)
+}
+
+pub fn process_hydrated_item_in_state(
+    state: &AppState,
+    item_id: String,
+) -> AppResult<HydratedInboxItem> {
+    let conn = state.conn.lock().map_err(|_| {
+        crate::errors::AppError::InvalidRequest("Database connection is unavailable".to_string())
+    })?;
+    process_item_with_conn(&conn, &item_id)?;
+    db::get_hydrated_item(&conn, &item_id)
+}
+
+fn process_item_with_conn(conn: &Connection, item_id: &str) -> AppResult<InboxItem> {
+    db::mark_item_processing(conn, item_id)?;
 
     let result = (|| {
-        let item = db::get_item(&conn, &item_id)?;
+        let item = db::get_item(conn, item_id)?;
         let enrichment = processor::enrich_with_local_rules(&item.extracted_text);
-        db::apply_enrichment(&conn, &item_id, &enrichment)?;
-        db::get_item(&conn, &item_id)
+        db::apply_enrichment(conn, item_id, &enrichment)?;
+        db::get_item(conn, item_id)
     })();
 
     match result {
         Ok(item) => Ok(item),
         Err(error) => {
             let message = error.user_message().to_string();
-            let _ = db::mark_item_failed(&conn, &item_id, &message);
+            let _ = db::mark_item_failed(conn, item_id, &message);
             Err(error)
         }
     }
@@ -137,6 +152,15 @@ pub fn search_items(
 #[tauri::command]
 pub fn process_item(state: State<'_, AppState>, item_id: String) -> Result<InboxItem, String> {
     process_item_in_state(&state, item_id).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn process_hydrated_item(
+    state: State<'_, AppState>,
+    item_id: String,
+) -> Result<HydratedInboxItem, String> {
+    process_hydrated_item_in_state(&state, item_id)
+        .map_err(|error| error.user_message().to_string())
 }
 
 #[tauri::command]

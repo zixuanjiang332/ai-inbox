@@ -293,6 +293,14 @@ pub fn get_item(conn: &Connection, item_id: &str) -> AppResult<InboxItem> {
         })
 }
 
+pub fn get_hydrated_item(
+    conn: &Connection,
+    item_id: &str,
+) -> AppResult<crate::models::HydratedInboxItem> {
+    let item = get_item(conn, item_id)?;
+    hydrate_item(conn, item)
+}
+
 pub fn mark_item_failed(conn: &Connection, item_id: &str, message: &str) -> AppResult<()> {
     let updated = conn.execute(
         "UPDATE inbox_items SET status = 'failed', error_message = ?1, updated_at = ?2 WHERE id = ?3",
@@ -352,21 +360,53 @@ pub fn search_hydrated_items(
         return list_hydrated_items(conn);
     }
 
+    let like_query = format!("%{}%", escape_like_query(trimmed));
     let mut stmt = conn.prepare(
         r#"
         SELECT i.id, i.source_type, i.source_label, i.title, i.summary, i.extracted_text,
                i.original_text, i.file_path, i.created_at, i.updated_at, i.status, i.importance, i.error_message
         FROM inbox_items i
-        JOIN inbox_items_fts ON inbox_items_fts.id = i.id
-        WHERE inbox_items_fts MATCH ?1
+        WHERE i.title LIKE ?1 ESCAPE '\'
+           OR i.summary LIKE ?1 ESCAPE '\'
+           OR i.extracted_text LIKE ?1 ESCAPE '\'
+           OR i.original_text LIKE ?1 ESCAPE '\'
+           OR i.source_label LIKE ?1 ESCAPE '\'
+           OR COALESCE(i.file_path, '') LIKE ?1 ESCAPE '\'
+           OR EXISTS (
+                SELECT 1
+                FROM inbox_item_tags it
+                JOIN tags t ON t.id = it.tag_id
+                WHERE it.item_id = i.id AND t.name LIKE ?1 ESCAPE '\'
+           )
+           OR EXISTS (
+                SELECT 1
+                FROM todos td
+                WHERE td.item_id = i.id AND td.text LIKE ?1 ESCAPE '\'
+           )
+           OR EXISTS (
+                SELECT 1
+                FROM reminders r
+                WHERE r.item_id = i.id AND r.text LIKE ?1 ESCAPE '\'
+           )
         ORDER BY i.created_at DESC
         "#,
     )?;
 
-    let rows = stmt.query_map(params![trimmed], row_to_item)?;
+    let rows = stmt.query_map(params![like_query.as_str()], row_to_item)?;
     rows.map(|row| hydrate_item(conn, row?))
         .collect::<Result<Vec<_>, _>>()
         .map_err(AppError::from)
+}
+
+fn escape_like_query(query: &str) -> String {
+    let mut escaped = String::new();
+    for character in query.chars() {
+        if matches!(character, '\\' | '%' | '_') {
+            escaped.push('\\');
+        }
+        escaped.push(character);
+    }
+    escaped
 }
 
 fn hydrate_item(
@@ -420,7 +460,7 @@ fn load_reminders(
     item_id: &str,
 ) -> AppResult<Vec<crate::models::ReminderRecord>> {
     let mut stmt = conn.prepare(
-        "SELECT id, item_id, text, remind_at, status FROM reminders WHERE item_id = ?1 ORDER BY remind_at",
+        "SELECT id, item_id, text, remind_at, status FROM reminders WHERE item_id = ?1 ORDER BY remind_at IS NULL, remind_at, id",
     )?;
     let rows = stmt.query_map(params![item_id], |row| {
         Ok(crate::models::ReminderRecord {
@@ -674,5 +714,72 @@ mod tests {
         assert_eq!(hydrated[0].tags.len(), 2);
         assert_eq!(hydrated[0].todos[0].text, "提交发票");
         assert_eq!(hydrated[0].reminders[0].text, "提交发票");
+    }
+
+    #[test]
+    fn search_hydrated_items_accepts_punctuation_in_user_query() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+
+        let item = insert_text_item(
+            &conn,
+            CreateTextItem {
+                text: "Email foo-bar@example.com (finance): invoice #123 \"quoted\"".to_string(),
+                source_type: SourceType::ManualText,
+                source_label: Some("Manual".to_string()),
+            },
+        )
+        .unwrap();
+
+        let results = search_hydrated_items(&conn, "foo-bar@example.com (finance):").unwrap();
+
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].item.id, item.id);
+    }
+
+    #[test]
+    fn search_hydrated_items_matches_tags_todos_and_reminders() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+
+        let item = insert_text_item(
+            &conn,
+            CreateTextItem {
+                text: "明天提醒我提交发票".to_string(),
+                source_type: SourceType::ManualText,
+                source_label: None,
+            },
+        )
+        .unwrap();
+
+        apply_enrichment(
+            &conn,
+            &item.id,
+            &crate::models::Enrichment {
+                title: "发票提醒".to_string(),
+                summary: "明天提交发票".to_string(),
+                tags: vec!["财务".to_string()],
+                todos: vec![crate::models::TodoSuggestion {
+                    text: "上传报销附件".to_string(),
+                    due_at: None,
+                }],
+                reminders: vec![crate::models::ReminderSuggestion {
+                    text: "检查报销状态".to_string(),
+                    remind_at: None,
+                }],
+                importance: "normal".to_string(),
+            },
+        )
+        .unwrap();
+
+        assert_eq!(search_hydrated_items(&conn, "财务").unwrap()[0].item.id, item.id);
+        assert_eq!(
+            search_hydrated_items(&conn, "上传报销附件").unwrap()[0].item.id,
+            item.id
+        );
+        assert_eq!(
+            search_hydrated_items(&conn, "检查报销状态").unwrap()[0].item.id,
+            item.id
+        );
     }
 }

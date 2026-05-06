@@ -8,9 +8,9 @@ import TodayView from "./components/TodayView";
 import {
   createFileItem,
   createTextItem,
-  listItems,
+  listHydratedItems,
   previewNotification,
-  processItem,
+  processHydratedItem,
 } from "./lib/api";
 import { fixtureItems } from "./lib/fixtures";
 import type { InboxItem, ReminderPreset } from "./lib/types";
@@ -61,7 +61,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    listItems()
+    listHydratedItems()
       .then((loadedItems) => {
         setItems(loadedItems);
       })
@@ -92,7 +92,7 @@ export default function App() {
   async function handleRetry(itemId: string) {
     setError(null);
     try {
-      const updated = await processItem(itemId);
+      const updated = await processHydratedItem(itemId);
       setItems((current) =>
         current.map((item) => (item.id === itemId ? mergeRetryResult(item, updated) : item)),
       );

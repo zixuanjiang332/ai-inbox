@@ -38,6 +38,7 @@ pub fn run() {
             commands::list_hydrated_items,
             commands::search_items,
             commands::process_item,
+            commands::process_hydrated_item,
             commands::validate_watch_folder,
             commands::preview_notification
         ])

@@ -3,14 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { fixtureItems } from "../lib/fixtures";
-import { listItems, previewNotification } from "../lib/api";
+import { listHydratedItems, previewNotification } from "../lib/api";
 
 vi.mock("../lib/api", () => ({
   createFileItem: vi.fn(),
   createTextItem: vi.fn(),
-  listItems: vi.fn(),
+  listHydratedItems: vi.fn(),
   previewNotification: vi.fn(),
-  processItem: vi.fn(),
+  processHydratedItem: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -19,12 +19,12 @@ beforeEach(() => {
 
 describe("App reminder previews", () => {
   it("routes notification preview errors to the app error banner", async () => {
-    vi.mocked(listItems).mockResolvedValue(fixtureItems);
+    vi.mocked(listHydratedItems).mockResolvedValue(fixtureItems);
     vi.mocked(previewNotification).mockRejectedValue(new Error("notifications unavailable"));
 
     render(<App />);
 
-    await waitFor(() => expect(listItems).toHaveBeenCalled());
+    await waitFor(() => expect(listHydratedItems).toHaveBeenCalled());
     await userEvent.click(screen.getByRole("button", { name: "Tomorrow morning" }));
 
     expect(previewNotification).toHaveBeenCalledWith(
@@ -35,7 +35,7 @@ describe("App reminder previews", () => {
   });
 
   it("uses the fallback notification body for whitespace-only reminder text", async () => {
-    vi.mocked(listItems).mockResolvedValue([
+    vi.mocked(listHydratedItems).mockResolvedValue([
       {
         ...fixtureItems[0],
         reminders: [{ ...fixtureItems[0].reminders[0], text: "   " }],
@@ -45,7 +45,7 @@ describe("App reminder previews", () => {
 
     render(<App />);
 
-    await waitFor(() => expect(listItems).toHaveBeenCalled());
+    await waitFor(() => expect(listHydratedItems).toHaveBeenCalled());
     await userEvent.click(screen.getByRole("button", { name: "Remind in 30 minutes" }));
 
     expect(previewNotification).toHaveBeenCalledWith(

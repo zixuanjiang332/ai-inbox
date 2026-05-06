@@ -1,0 +1,73 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import App from "../App";
+import { listHydratedItems, processHydratedItem } from "../lib/api";
+import type { InboxItem } from "../lib/types";
+
+vi.mock("../lib/api", () => ({
+  createFileItem: vi.fn(),
+  createTextItem: vi.fn(),
+  listHydratedItems: vi.fn(),
+  previewNotification: vi.fn(),
+  processHydratedItem: vi.fn(),
+}));
+
+const failedItem: InboxItem = {
+  id: "failed-1",
+  sourceType: "manual_text",
+  sourceLabel: "Manual",
+  title: "发票提醒",
+  summary: "Processing failed",
+  extractedText: "明天提醒我提交发票",
+  originalText: "明天提醒我提交发票",
+  filePath: null,
+  createdAt: "2026-05-06T12:00:00Z",
+  updatedAt: "2026-05-06T12:00:00Z",
+  status: "failed",
+  importance: "normal",
+  errorMessage: "Could not process item",
+  tags: [],
+  todos: [],
+  reminders: [],
+};
+
+const processedHydratedItem: InboxItem = {
+  ...failedItem,
+  status: "processed",
+  summary: "明天提交发票",
+  errorMessage: null,
+  tags: [{ id: "tag-财务", name: "财务", color: "#2563eb" }],
+  todos: [
+    {
+      id: "todo-1",
+      itemId: "failed-1",
+      text: "提交发票",
+      completed: false,
+      dueAt: null,
+      createdAt: "2026-05-06T12:01:00Z",
+    },
+  ],
+  reminders: [],
+};
+
+describe("App hydrated data flow", () => {
+  it("loads hydrated items and keeps processed relationships after retry", async () => {
+    vi.mocked(listHydratedItems).mockResolvedValue([failedItem]);
+    vi.mocked(processHydratedItem).mockResolvedValue(processedHydratedItem);
+
+    render(<App />);
+
+    await waitFor(() => expect(listHydratedItems).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole("button", { name: "Pending" }));
+    await userEvent.click(screen.getByRole("button", { name: "Retry processing" }));
+
+    await waitFor(() =>
+      expect(processHydratedItem).toHaveBeenCalledWith("failed-1"),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Today" }));
+
+    expect(await screen.findByText("提交发票")).toBeInTheDocument();
+  });
+});

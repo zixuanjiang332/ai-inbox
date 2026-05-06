@@ -97,3 +97,8 @@ export async function processItem(itemId: string): Promise<InboxItem> {
   const item = await invoke<BackendInboxItem>("process_item", { itemId });
   return fromBackendItem(item);
 }
+
+export async function processHydratedItem(itemId: string): Promise<InboxItem> {
+  const item = await invoke<BackendHydratedInboxItem>("process_hydrated_item", { itemId });
+  return fromBackendHydratedItem(item);
+}

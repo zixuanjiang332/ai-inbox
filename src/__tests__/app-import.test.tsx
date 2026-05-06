@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { open } from "@tauri-apps/plugin-dialog";
 import App from "../App";
 import type { InboxItem } from "../lib/types";
-import { createFileItem, listItems } from "../lib/api";
+import { createFileItem, listHydratedItems } from "../lib/api";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn(),
@@ -13,9 +13,9 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 vi.mock("../lib/api", () => ({
   createFileItem: vi.fn(),
   createTextItem: vi.fn(),
-  listItems: vi.fn(),
+  listHydratedItems: vi.fn(),
   previewNotification: vi.fn(),
-  processItem: vi.fn(),
+  processHydratedItem: vi.fn(),
 }));
 
 const importedItem: InboxItem = {
@@ -39,7 +39,7 @@ const importedItem: InboxItem = {
 
 describe("App file import", () => {
   it("keeps successful imports when another selected file fails", async () => {
-    vi.mocked(listItems).mockResolvedValue([]);
+    vi.mocked(listHydratedItems).mockResolvedValue([]);
     vi.mocked(open).mockResolvedValue(["C:/tmp/ok.txt", "C:/tmp/fail.txt"]);
     vi.mocked(createFileItem)
       .mockResolvedValueOnce(importedItem)
@@ -47,7 +47,7 @@ describe("App file import", () => {
 
     render(<App />);
 
-    await waitFor(() => expect(listItems).toHaveBeenCalled());
+    await waitFor(() => expect(listHydratedItems).toHaveBeenCalled());
     await userEvent.click(screen.getByRole("button", { name: "Import files" }));
 
     expect(await screen.findByText("Imported ok.txt")).toBeInTheDocument();

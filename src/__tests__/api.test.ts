@@ -5,6 +5,7 @@ import {
   fromBackendHydratedItem,
   listHydratedItems,
   previewNotification,
+  processHydratedItem,
   searchItems,
   validateWatchFolder,
 } from "../lib/api";
@@ -152,5 +153,17 @@ describe("hydrated items", () => {
 
     await expect(searchItems("发票")).resolves.toHaveLength(1);
     expect(invoke).toHaveBeenCalledWith("search_items", { query: "发票" });
+  });
+
+  it("invokes the hydrated processing command", async () => {
+    vi.mocked(invoke).mockResolvedValue(hydratedItem);
+
+    await expect(processHydratedItem("item-1")).resolves.toMatchObject({
+      id: "item-1",
+      tags: hydratedItem.tags,
+      todos: [{ text: "提交发票" }],
+    });
+
+    expect(invoke).toHaveBeenCalledWith("process_hydrated_item", { itemId: "item-1" });
   });
 });
