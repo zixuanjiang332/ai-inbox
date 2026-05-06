@@ -125,6 +125,11 @@ select {
   color: #ffffff;
 }
 
+.nav-list button:hover,
+.nav-list button:focus-visible {
+  border-color: #7c8a9a;
+}
+
 .capture-actions button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
@@ -245,4 +250,234 @@ select {
   color: #991b1b;
   margin-bottom: 12px;
   padding: 10px 12px;
+}
+
+.summary-band {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid #d9dde3;
+  border-radius: 8px;
+  background: #d9dde3;
+}
+
+.summary-stat {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  background: #ffffff;
+  padding: 14px 16px;
+}
+
+.summary-stat strong {
+  color: #0f766e;
+  font-size: 26px;
+  line-height: 1;
+}
+
+.summary-stat span,
+.search-panel span,
+.pending-meta span,
+.settings-section-header span {
+  color: #667085;
+  font-size: 13px;
+}
+
+.search-panel {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) auto;
+  gap: 8px 12px;
+  align-items: end;
+  border: 1px solid #d9dde3;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 16px;
+}
+
+.search-panel label {
+  grid-column: 1 / -1;
+  font-weight: 700;
+}
+
+.search-panel input,
+.settings-section input[type="url"],
+.settings-section input[type="text"],
+.settings-section input[type="password"],
+.settings-section select {
+  width: 100%;
+  border: 1px solid #cfd6df;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1f2937;
+  padding: 10px 12px;
+}
+
+.search-panel input {
+  grid-column: 1;
+}
+
+.search-panel input:focus,
+.settings-section input[type="url"]:focus,
+.settings-section input[type="text"]:focus,
+.settings-section input[type="password"]:focus,
+.settings-section select:focus,
+.segmented-control button:focus-visible,
+.pending-actions button:focus-visible,
+.capture-panel textarea:focus {
+  border-color: #2563eb;
+  outline: 3px solid #dbeafe;
+}
+
+.pending-list {
+  display: grid;
+  gap: 18px;
+}
+
+.pending-row {
+  display: grid;
+  gap: 8px;
+}
+
+.pending-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 2px;
+}
+
+.pending-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pending-meta strong {
+  font-size: 14px;
+}
+
+.pending-actions button {
+  flex: 0 0 auto;
+  border: 1px solid #1f2937;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1f2937;
+  cursor: pointer;
+  padding: 8px 12px;
+}
+
+.pending-actions button:hover {
+  background: #f3f4f6;
+}
+
+.pending-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.settings-grid {
+  display: grid;
+  gap: 16px;
+  max-width: 820px;
+}
+
+.settings-section {
+  display: grid;
+  gap: 12px;
+  border: 1px solid #d9dde3;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 16px;
+}
+
+.settings-section-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings-section h2 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: 0;
+}
+
+.settings-section label {
+  display: grid;
+  gap: 6px;
+  font-weight: 700;
+}
+
+.settings-section input[type="url"]:disabled,
+.settings-section input[type="text"]:disabled,
+.settings-section input[type="password"]:disabled {
+  background: #f3f4f6;
+  color: #667085;
+}
+
+.segmented-control {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.segmented-control button {
+  min-width: 0;
+  border: 1px solid #cfd6df;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1f2937;
+  cursor: pointer;
+  padding: 9px 10px;
+  text-align: center;
+}
+
+.segmented-control button.active {
+  border-color: #0f766e;
+  background: #ecfdf5;
+  color: #115e59;
+}
+
+.settings-section .toggle-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+
+.toggle-row input {
+  width: 16px;
+  height: 16px;
+}
+
+@media (max-width: 640px) {
+  .main-panel {
+    padding: 18px;
+  }
+
+  .summary-band,
+  .segmented-control {
+    grid-template-columns: 1fr;
+  }
+
+  .search-panel {
+    grid-template-columns: 1fr;
+  }
+
+  .search-panel input {
+    grid-column: 1;
+  }
+
+  .pending-actions,
+  .settings-section-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .pending-actions button {
+    width: 100%;
+  }
 }

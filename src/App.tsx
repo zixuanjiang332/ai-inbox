@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import InboxView from "./components/InboxView";
+import PendingView from "./components/PendingView";
+import SearchView from "./components/SearchView";
+import SettingsView from "./components/SettingsView";
 import Sidebar from "./components/Sidebar";
-import { createTextItem, listItems } from "./lib/api";
+import TodayView from "./components/TodayView";
+import { createTextItem, listItems, processItem } from "./lib/api";
 import { fixtureItems } from "./lib/fixtures";
 import type { InboxItem } from "./lib/types";
 
@@ -40,6 +44,24 @@ export default function App() {
     }
   }
 
+  async function handleRetry(itemId: string) {
+    setError(null);
+    try {
+      const updated = await processItem(itemId);
+      setItems((current) => current.map((item) => (item.id === itemId ? updated : item)));
+    } catch (retryError) {
+      setError(retryError instanceof Error ? retryError.message : String(retryError));
+    }
+  }
+
+  const subtitles: Record<string, string> = {
+    Inbox: "Capture screenshots, clipboard text, files, and reminders.",
+    Today: "Open todos, scheduled reminders, and high-importance cards.",
+    Pending: "Items waiting for OCR, extraction, or AI processing.",
+    Search: "Search titles, summaries, tags, todos, reminders, and captured text.",
+    Settings: "AI provider, privacy, and local processing controls.",
+  };
+
   return (
     <main className="app-shell">
       <Sidebar activeView={activeView} onChangeView={setActiveView} />
@@ -47,7 +69,7 @@ export default function App() {
         <header className="topbar">
           <div>
             <h1>{activeView}</h1>
-            <p>Capture screenshots, clipboard text, files, and reminders.</p>
+            <p>{subtitles[activeView]}</p>
           </div>
         </header>
         {error && (
@@ -55,7 +77,13 @@ export default function App() {
             {error}
           </div>
         )}
-        <InboxView items={items} busy={busy} onCaptureText={handleCaptureText} />
+        {activeView === "Inbox" && (
+          <InboxView items={items} busy={busy} onCaptureText={handleCaptureText} />
+        )}
+        {activeView === "Today" && <TodayView items={items} />}
+        {activeView === "Pending" && <PendingView items={items} onRetry={handleRetry} />}
+        {activeView === "Search" && <SearchView items={items} />}
+        {activeView === "Settings" && <SettingsView />}
       </section>
     </main>
   );
