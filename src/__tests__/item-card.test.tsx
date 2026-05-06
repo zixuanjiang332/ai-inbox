@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import ItemCard from "../components/ItemCard";
+import ItemCard, { invokePreviewReminder } from "../components/ItemCard";
 import { fixtureItems } from "../lib/fixtures";
 
 describe("ItemCard", () => {
@@ -29,5 +29,17 @@ describe("ItemCard", () => {
     await userEvent.click(screen.getByRole("button", { name: "Tonight" }));
 
     expect(onPreviewReminder).toHaveBeenCalledWith(fixtureItems[0], "tonight");
+  });
+
+  it("catches rejected reminder preview handlers at the card boundary", () => {
+    const rejectedResult = {
+      catch: vi.fn(),
+    };
+    const onPreviewReminder = vi.fn(() => rejectedResult as unknown as Promise<void>);
+
+    expect(invokePreviewReminder(onPreviewReminder, fixtureItems[0], "tonight")).toBeUndefined();
+
+    expect(onPreviewReminder).toHaveBeenCalledWith(fixtureItems[0], "tonight");
+    expect(rejectedResult.catch).toHaveBeenCalledWith(expect.any(Function));
   });
 });

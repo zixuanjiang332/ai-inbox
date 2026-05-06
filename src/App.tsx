@@ -25,6 +25,8 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const fallbackNotificationBody = "Open this item in AI Inbox.";
+
 function conciseNotificationBody(item: InboxItem): string {
   const text =
     item.reminders[0]?.text ||
@@ -33,8 +35,12 @@ function conciseNotificationBody(item: InboxItem): string {
     item.title ||
     item.extractedText ||
     item.originalText ||
-    "Open this item in AI Inbox.";
+    fallbackNotificationBody;
   const normalized = text.replace(/\s+/g, " ").trim();
+  if (!normalized) {
+    return fallbackNotificationBody;
+  }
+
   return normalized.length > 140 ? `${normalized.slice(0, 137)}...` : normalized;
 }
 

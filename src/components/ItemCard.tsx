@@ -8,9 +8,37 @@ const reminderPresets: Array<{ label: string; preset: ReminderPreset }> = [
   { label: "Tomorrow morning", preset: "tomorrow-morning" },
 ];
 
+type PreviewReminderHandler = (
+  item: InboxItem,
+  preset: ReminderPreset,
+) => Promise<void> | void;
+
 interface ItemCardProps {
   item: InboxItem;
-  onPreviewReminder?: (item: InboxItem, preset: ReminderPreset) => Promise<void> | void;
+  onPreviewReminder?: PreviewReminderHandler;
+}
+
+function hasCatch(value: unknown): value is Promise<void> {
+  return Boolean(value) && typeof (value as Promise<void>).catch === "function";
+}
+
+export function invokePreviewReminder(
+  onPreviewReminder: PreviewReminderHandler | undefined,
+  item: InboxItem,
+  preset: ReminderPreset,
+): void {
+  if (!onPreviewReminder) {
+    return;
+  }
+
+  try {
+    const result = onPreviewReminder(item, preset);
+    if (hasCatch(result)) {
+      void result.catch(() => undefined);
+    }
+  } catch {
+    // Parent handlers own user-facing error state; this guard prevents unhandled direct-call errors.
+  }
 }
 
 export default function ItemCard({ item, onPreviewReminder }: ItemCardProps) {
@@ -49,7 +77,7 @@ export default function ItemCard({ item, onPreviewReminder }: ItemCardProps) {
               type="button"
               disabled={!onPreviewReminder}
               key={action.preset}
-              onClick={() => onPreviewReminder?.(item, action.preset)}
+              onClick={() => invokePreviewReminder(onPreviewReminder, item, action.preset)}
             >
               {action.label}
             </button>

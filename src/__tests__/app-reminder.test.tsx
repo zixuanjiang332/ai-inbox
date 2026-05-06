@@ -33,4 +33,24 @@ describe("App reminder previews", () => {
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("notifications unavailable");
   });
+
+  it("uses the fallback notification body for whitespace-only reminder text", async () => {
+    vi.mocked(listItems).mockResolvedValue([
+      {
+        ...fixtureItems[0],
+        reminders: [{ ...fixtureItems[0].reminders[0], text: "   " }],
+      },
+    ]);
+    vi.mocked(previewNotification).mockResolvedValue(undefined);
+
+    render(<App />);
+
+    await waitFor(() => expect(listItems).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole("button", { name: "Remind in 30 minutes" }));
+
+    expect(previewNotification).toHaveBeenCalledWith(
+      "AI Inbox: Remind in 30 minutes",
+      "Open this item in AI Inbox.",
+    );
+  });
 });
