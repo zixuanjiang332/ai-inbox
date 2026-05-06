@@ -15,6 +15,7 @@ export default function Sidebar({ activeView, onChangeView }: SidebarProps) {
       <nav className="nav-list">
         {views.map((view) => (
           <button
+            aria-current={activeView === view ? "page" : undefined}
             className={activeView === view ? "active" : ""}
             key={view}
             type="button"

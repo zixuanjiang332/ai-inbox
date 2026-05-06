@@ -14,9 +14,7 @@ export default function App() {
   useEffect(() => {
     listItems()
       .then((loadedItems) => {
-        if (loadedItems.length > 0) {
-          setItems(loadedItems);
-        }
+        setItems(loadedItems);
       })
       .catch(() => {
         setItems(fixtureItems);
@@ -33,8 +31,10 @@ export default function App() {
         sourceLabel: "Manual",
       });
       setItems((current) => [item, ...current]);
+      return true;
     } catch (captureError) {
       setError(captureError instanceof Error ? captureError.message : String(captureError));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -50,7 +50,11 @@ export default function App() {
             <p>Capture screenshots, clipboard text, files, and reminders.</p>
           </div>
         </header>
-        {error && <div className="error-banner">{error}</div>}
+        {error && (
+          <div className="error-banner" role="alert">
+            {error}
+          </div>
+        )}
         <InboxView items={items} busy={busy} onCaptureText={handleCaptureText} />
       </section>
     </main>

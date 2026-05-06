@@ -2,7 +2,7 @@ import { FormEvent, useState } from "react";
 
 interface CapturePanelProps {
   busy: boolean;
-  onCaptureText: (text: string) => Promise<void> | void;
+  onCaptureText: (text: string) => Promise<boolean> | boolean | void;
 }
 
 export default function CapturePanel({ busy, onCaptureText }: CapturePanelProps) {
@@ -14,8 +14,10 @@ export default function CapturePanel({ busy, onCaptureText }: CapturePanelProps)
     if (!trimmed) {
       return;
     }
-    await onCaptureText(trimmed);
-    setText("");
+    const result = await onCaptureText(trimmed);
+    if (result !== false) {
+      setText("");
+    }
   }
 
   return (

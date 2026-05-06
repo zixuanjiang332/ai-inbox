@@ -5,7 +5,7 @@ import ItemCard from "./ItemCard";
 interface InboxViewProps {
   items: InboxItem[];
   busy: boolean;
-  onCaptureText: (text: string) => Promise<void>;
+  onCaptureText: (text: string) => Promise<boolean>;
 }
 
 export default function InboxView({ items, busy, onCaptureText }: InboxViewProps) {

@@ -18,4 +18,14 @@ describe("CapturePanel", () => {
     render(<CapturePanel onCaptureText={vi.fn()} busy={false} />);
     expect(screen.getByRole("button", { name: "Save text" })).toBeDisabled();
   });
+
+  it("keeps text when capture reports failure", async () => {
+    const onCaptureText = vi.fn().mockResolvedValue(false);
+    render(<CapturePanel onCaptureText={onCaptureText} busy={false} />);
+
+    await userEvent.type(screen.getByLabelText("Capture text"), "保留这段失败的输入");
+    await userEvent.click(screen.getByRole("button", { name: "Save text" }));
+
+    expect(screen.getByLabelText("Capture text")).toHaveValue("保留这段失败的输入");
+  });
 });
