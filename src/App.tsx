@@ -1,27 +1,57 @@
+import { useEffect, useState } from "react";
+import InboxView from "./components/InboxView";
+import Sidebar from "./components/Sidebar";
+import { createTextItem, listItems } from "./lib/api";
 import { fixtureItems } from "./lib/fixtures";
+import type { InboxItem } from "./lib/types";
 
 export default function App() {
-  const itemCount = fixtureItems.length;
+  const [activeView, setActiveView] = useState("Inbox");
+  const [items, setItems] = useState<InboxItem[]>(fixtureItems);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    listItems()
+      .then((loadedItems) => {
+        if (loadedItems.length > 0) {
+          setItems(loadedItems);
+        }
+      })
+      .catch(() => {
+        setItems(fixtureItems);
+      });
+  }, []);
+
+  async function handleCaptureText(text: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      const item = await createTextItem({
+        text,
+        sourceType: "manual_text",
+        sourceLabel: "Manual",
+      });
+      setItems((current) => [item, ...current]);
+    } catch (captureError) {
+      setError(captureError instanceof Error ? captureError.message : String(captureError));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <main className="app-shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <strong>AI Inbox</strong>
-          <span>Local-first Windows inbox</span>
-        </div>
-      </aside>
+      <Sidebar activeView={activeView} onChangeView={setActiveView} />
       <section className="main-panel">
         <header className="topbar">
           <div>
-            <h1>Inbox</h1>
-            <p>{itemCount} captured item ready for review.</p>
+            <h1>{activeView}</h1>
+            <p>Capture screenshots, clipboard text, files, and reminders.</p>
           </div>
         </header>
-        <div className="empty-state">
-          <h2>{fixtureItems[0].title}</h2>
-          <p>{fixtureItems[0].summary}</p>
-        </div>
+        {error && <div className="error-banner">{error}</div>}
+        <InboxView items={items} busy={busy} onCaptureText={handleCaptureText} />
       </section>
     </main>
   );

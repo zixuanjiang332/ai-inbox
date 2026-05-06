@@ -1,0 +1,21 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import CapturePanel from "../components/CapturePanel";
+
+describe("CapturePanel", () => {
+  it("submits non-empty text", async () => {
+    const onCaptureText = vi.fn().mockResolvedValue(undefined);
+    render(<CapturePanel onCaptureText={onCaptureText} busy={false} />);
+
+    await userEvent.type(screen.getByLabelText("Capture text"), "今晚提醒我交周报");
+    await userEvent.click(screen.getByRole("button", { name: "Save text" }));
+
+    expect(onCaptureText).toHaveBeenCalledWith("今晚提醒我交周报");
+  });
+
+  it("disables submit when text is empty", () => {
+    render(<CapturePanel onCaptureText={vi.fn()} busy={false} />);
+    expect(screen.getByRole("button", { name: "Save text" })).toBeDisabled();
+  });
+});

@@ -100,3 +100,149 @@ select {
     border-bottom: 1px solid #d9dde3;
   }
 }
+
+.nav-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 24px;
+}
+
+.nav-list button,
+.capture-actions button {
+  border: 1px solid #cfd6df;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1f2937;
+  cursor: pointer;
+  padding: 10px 12px;
+  text-align: left;
+}
+
+.nav-list button.active,
+.capture-actions button {
+  background: #1f2937;
+  border-color: #1f2937;
+  color: #ffffff;
+}
+
+.capture-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.view-stack {
+  display: grid;
+  gap: 16px;
+}
+
+.capture-panel {
+  display: grid;
+  gap: 10px;
+  border: 1px solid #d9dde3;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 16px;
+}
+
+.capture-panel label {
+  font-weight: 700;
+}
+
+.capture-panel textarea {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid #cfd6df;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.capture-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.card-list {
+  display: grid;
+  gap: 12px;
+}
+
+.item-card {
+  border: 1px solid #d9dde3;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 16px;
+}
+
+.item-card-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.item-card h2 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: 0;
+}
+
+.item-card-header p,
+.item-summary {
+  color: #667085;
+}
+
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.tag-chip,
+.status-pill {
+  border: 1px solid #cfd6df;
+  border-radius: 999px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.status-processed {
+  border-color: #16a34a;
+  color: #166534;
+}
+
+.status-pending,
+.status-processing {
+  border-color: #ca8a04;
+  color: #854d0e;
+}
+
+.status-failed {
+  border-color: #dc2626;
+  color: #991b1b;
+}
+
+.todo-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.todo-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.todo-list small {
+  color: #667085;
+}
+
+.error-banner {
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #991b1b;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+}
