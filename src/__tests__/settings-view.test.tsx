@@ -2,9 +2,10 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsView from "../components/SettingsView";
-import { validateWatchFolder } from "../lib/api";
+import { ingestFolderOnce, validateWatchFolder } from "../lib/api";
 
 vi.mock("../lib/api", () => ({
+  ingestFolderOnce: vi.fn(),
   validateWatchFolder: vi.fn(),
 }));
 
@@ -66,5 +67,41 @@ describe("SettingsView", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Watch folder path cannot be empty",
     );
+  });
+
+  it("scans the typed watched folder and reports imported items", async () => {
+    vi.mocked(ingestFolderOnce).mockResolvedValue([
+      {
+        id: "file-1",
+        sourceType: "file",
+        sourceLabel: "message.txt",
+        title: "message.txt",
+        summary: "Imported file",
+        extractedText: "hello",
+        originalText: "",
+        filePath: "C:/Users/PC/Inbox/message.txt",
+        createdAt: "2026-05-06T12:00:00Z",
+        updatedAt: "2026-05-06T12:00:00Z",
+        status: "pending",
+        importance: "normal",
+        errorMessage: null,
+        tags: [],
+        todos: [],
+        reminders: [],
+      },
+    ]);
+    render(<SettingsView />);
+
+    await userEvent.type(screen.getByLabelText("Folder path"), "C:/Users/PC/Inbox");
+    await userEvent.click(screen.getByRole("button", { name: "Scan folder now" }));
+
+    expect(ingestFolderOnce).toHaveBeenCalledWith("C:/Users/PC/Inbox");
+    expect(await screen.findByRole("status")).toHaveTextContent("Imported 1 item");
+  });
+
+  it("disables folder scanning when the path is empty", () => {
+    render(<SettingsView />);
+
+    expect(screen.getByRole("button", { name: "Scan folder now" })).toBeDisabled();
   });
 });

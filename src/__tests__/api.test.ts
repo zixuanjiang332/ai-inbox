@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   createFileItem,
   fromBackendHydratedItem,
+  ingestFolderOnce,
   listHydratedItems,
   previewNotification,
   processHydratedItem,
@@ -62,6 +63,39 @@ describe("validateWatchFolder", () => {
     expect(invoke).toHaveBeenCalledWith("validate_watch_folder", {
       path: " C:/Users/PC/Inbox ",
     });
+  });
+});
+
+describe("ingestFolderOnce", () => {
+  it("invokes the backend folder ingestion command and maps imported items", async () => {
+    const backendItem: BackendInboxItem = {
+      id: "file-1",
+      source_type: "file",
+      source_label: "message.txt",
+      title: "message.txt",
+      summary: "Imported file",
+      extracted_text: "hello",
+      original_text: "",
+      file_path: "C:/tmp/message.txt",
+      created_at: "2026-05-06T12:00:00Z",
+      updated_at: "2026-05-06T12:00:00Z",
+      status: "pending",
+      importance: "normal",
+      error_message: null,
+    };
+    vi.mocked(invoke).mockResolvedValue([backendItem]);
+
+    const items = await ingestFolderOnce("C:/tmp");
+
+    expect(invoke).toHaveBeenCalledWith("ingest_folder_once", { path: "C:/tmp" });
+    expect(items).toMatchObject([
+      {
+        id: "file-1",
+        sourceType: "file",
+        sourceLabel: "message.txt",
+        filePath: "C:/tmp/message.txt",
+      },
+    ]);
   });
 });
 

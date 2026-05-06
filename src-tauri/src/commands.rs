@@ -80,6 +80,16 @@ fn file_import_io_error_message(error: &Error) -> String {
     }
 }
 
+fn folder_scan_io_error_message(error: &Error) -> String {
+    match error.kind() {
+        ErrorKind::NotFound => "Watch folder path was not found.".to_string(),
+        ErrorKind::PermissionDenied => {
+            "AI Inbox does not have permission to read this folder.".to_string()
+        }
+        _ => "Could not scan watched folder.".to_string(),
+    }
+}
+
 pub fn process_item_in_state(state: &AppState, item_id: String) -> AppResult<InboxItem> {
     let item = mark_processing_and_get_item(state, &item_id)?;
     let enrichment = enrich_extracted_text(&item.extracted_text);
@@ -196,6 +206,20 @@ pub fn validate_watch_folder(path: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+pub fn ingest_folder_once(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<Vec<InboxItem>, String> {
+    let folder = crate::watchers::normalize_watch_path(&path)?;
+    let files = crate::watchers::scan_folder_once(&folder)
+        .map_err(|error| folder_scan_io_error_message(&error))?;
+    files
+        .into_iter()
+        .map(|file| create_file_item_in_state(&state, file.display().to_string()))
+        .collect::<Result<Vec<_>, _>>()
+}
+
+#[tauri::command]
 pub fn preview_notification(
     app: tauri::AppHandle,
     title: String,
@@ -300,6 +324,25 @@ mod tests {
         assert_eq!(
             file_import_io_error_message(&Error::new(ErrorKind::Other, "os path detail")),
             "Could not read file metadata."
+        );
+    }
+
+    #[test]
+    fn maps_folder_scan_io_errors_to_ui_safe_messages() {
+        assert_eq!(
+            folder_scan_io_error_message(&Error::new(ErrorKind::NotFound, "os path detail")),
+            "Watch folder path was not found."
+        );
+        assert_eq!(
+            folder_scan_io_error_message(&Error::new(
+                ErrorKind::PermissionDenied,
+                "os path detail",
+            )),
+            "AI Inbox does not have permission to read this folder."
+        );
+        assert_eq!(
+            folder_scan_io_error_message(&Error::new(ErrorKind::Other, "os path detail")),
+            "Could not scan watched folder."
         );
     }
 }

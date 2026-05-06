@@ -148,6 +148,7 @@ pub fn run() {
             commands::process_item,
             commands::process_hydrated_item,
             commands::validate_watch_folder,
+            commands::ingest_folder_once,
             commands::preview_notification
         ])
         .on_window_event(|window, event| {

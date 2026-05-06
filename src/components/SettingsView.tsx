@@ -1,6 +1,6 @@
-import { FolderPlus } from "lucide-react";
+import { FolderPlus, FolderSearch } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { validateWatchFolder } from "../lib/api";
+import { ingestFolderOnce, validateWatchFolder } from "../lib/api";
 
 const aiModes = [
   { label: "Basic", value: "basic" },
@@ -26,9 +26,11 @@ export default function SettingsView() {
   const [watchedFolders, setWatchedFolders] = useState<string[]>([]);
   const [watchFolderStatus, setWatchFolderStatus] = useState<WatchFolderStatus | null>(null);
   const [isValidatingWatchFolder, setIsValidatingWatchFolder] = useState(false);
+  const [isScanningWatchFolder, setIsScanningWatchFolder] = useState(false);
   const activeModeLabel = aiModes.find((mode) => mode.value === aiMode)?.label ?? "Basic";
   const watchFolderCountLabel =
     watchedFolders.length === 0 ? "None" : `${watchedFolders.length} added`;
+  const canScanWatchFolder = watchFolderPath.trim().length > 0 && !isScanningWatchFolder;
 
   function handleLocalOnlyChange(enabled: boolean) {
     setLocalOnly(enabled);
@@ -53,6 +55,24 @@ export default function SettingsView() {
       setWatchFolderStatus({ kind: "error", message: errorMessage(error) });
     } finally {
       setIsValidatingWatchFolder(false);
+    }
+  }
+
+  async function handleScanWatchFolder() {
+    setIsScanningWatchFolder(true);
+    setWatchFolderStatus({ kind: "info", message: "Scanning folder" });
+
+    try {
+      const items = await ingestFolderOnce(watchFolderPath);
+      const itemLabel = items.length === 1 ? "item" : "items";
+      setWatchFolderStatus({
+        kind: "success",
+        message: `Imported ${items.length} ${itemLabel}`,
+      });
+    } catch (error) {
+      setWatchFolderStatus({ kind: "error", message: errorMessage(error) });
+    } finally {
+      setIsScanningWatchFolder(false);
     }
   }
 
@@ -176,6 +196,29 @@ export default function SettingsView() {
           >
             <FolderPlus aria-hidden="true" focusable="false" size={16} />
             {isValidatingWatchFolder ? "Checking" : "Add folder"}
+          </button>
+          <button
+            type="button"
+            disabled={!canScanWatchFolder}
+            onClick={handleScanWatchFolder}
+            style={{
+              alignItems: "center",
+              background: "#ffffff",
+              border: "1px solid #cbd5e1",
+              borderRadius: 8,
+              color: "#1f2937",
+              cursor: canScanWatchFolder ? "pointer" : "not-allowed",
+              display: "inline-flex",
+              flex: "0 0 auto",
+              gap: 8,
+              justifyContent: "center",
+              minHeight: 42,
+              opacity: canScanWatchFolder ? 1 : 0.65,
+              padding: "9px 12px",
+            }}
+          >
+            <FolderSearch aria-hidden="true" focusable="false" size={16} />
+            {isScanningWatchFolder ? "Scanning" : "Scan folder now"}
           </button>
         </form>
         {watchFolderStatus ? (
