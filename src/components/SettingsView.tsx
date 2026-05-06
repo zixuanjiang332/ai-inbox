@@ -2,8 +2,8 @@ import { useState } from "react";
 
 const aiModes = [
   { label: "Basic", value: "basic" },
-  { label: "Cloud API", value: "cloud" },
-  { label: "Ollama", value: "ollama" },
+  { label: "OpenAI-compatible API", value: "open_ai_compatible" },
+  { label: "Ollama local endpoint", value: "ollama" },
 ] as const;
 
 type AiMode = (typeof aiModes)[number]["value"];
@@ -12,6 +12,7 @@ export default function SettingsView() {
   const [aiMode, setAiMode] = useState<AiMode>("basic");
   const [localOnly, setLocalOnly] = useState(true);
   const [sendForEnrichment, setSendForEnrichment] = useState(false);
+  const activeModeLabel = aiModes.find((mode) => mode.value === aiMode)?.label ?? "Basic";
 
   function handleLocalOnlyChange(enabled: boolean) {
     setLocalOnly(enabled);
@@ -25,7 +26,7 @@ export default function SettingsView() {
       <section className="settings-section" aria-labelledby="ai-mode-heading">
         <div className="settings-section-header">
           <h2 id="ai-mode-heading">AI mode</h2>
-          <span>{aiMode}</span>
+          <span>{activeModeLabel}</span>
         </div>
         <div className="segmented-control" aria-label="AI mode">
           {aiModes.map((mode) => (
@@ -55,13 +56,17 @@ export default function SettingsView() {
           Base URL
           <input
             type="url"
-            placeholder="http://localhost:11434/v1"
+            placeholder="https://api.example.com/v1 or http://localhost:11434/v1"
             disabled={localOnly}
           />
         </label>
         <label>
           Model
-          <input type="text" placeholder="llama3.1 or gpt-4o-mini" disabled={localOnly} />
+          <input
+            type="text"
+            placeholder="gpt-4o-mini, deepseek-chat, qwen-plus, llama3.1"
+            disabled={localOnly}
+          />
         </label>
         <label>
           API key

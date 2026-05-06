@@ -71,3 +71,19 @@ pub struct Enrichment {
     pub reminders: Vec<ReminderSuggestion>,
     pub importance: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderMode {
+    Basic,
+    OpenAiCompatible,
+    Ollama,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProviderConfig {
+    pub mode: ProviderMode,
+    pub base_url: Option<String>,
+    pub model: Option<String>,
+    pub local_only: bool,
+}

@@ -7,7 +7,14 @@ describe("SettingsView", () => {
   it("uses native radio inputs for AI mode choices", () => {
     render(<SettingsView />);
 
-    expect(screen.getByRole("radio", { name: "Cloud API" })).toHaveAttribute("type", "radio");
+    expect(screen.getByRole("radio", { name: "OpenAI-compatible API" })).toHaveAttribute(
+      "type",
+      "radio",
+    );
+    expect(screen.getByRole("radio", { name: "Ollama local endpoint" })).toHaveAttribute(
+      "type",
+      "radio",
+    );
   });
 
   it("clears provider sending when local-only mode is turned back on", async () => {

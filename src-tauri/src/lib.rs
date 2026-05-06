@@ -3,6 +3,7 @@ mod db;
 mod errors;
 mod models;
 mod processor;
+mod providers;
 
 use commands::AppState;
 use std::sync::Mutex;
