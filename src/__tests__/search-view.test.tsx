@@ -3,13 +3,38 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import SearchView from "../components/SearchView";
 import { fixtureItems } from "../lib/fixtures";
+import type { InboxItem } from "../lib/types";
+
+const nonMatchingItem: InboxItem = {
+  ...fixtureItems[0],
+  id: "fixture-non-match",
+  title: "报销发票整理",
+  summary: "明天上午提交交通报销材料。",
+  extractedText: "请整理地铁票和发票，明天提交财务。",
+  originalText: "请整理地铁票和发票，明天提交财务。",
+  sourceLabel: "Manual",
+  tags: [{ id: "tag-finance", name: "财务", color: "#0f766e" }],
+  todos: [],
+  reminders: [],
+};
 
 describe("SearchView", () => {
-  it("keeps matching items visible when searching inbox text", async () => {
-    render(<SearchView items={fixtureItems} />);
+  it("keeps matching items visible and filters non-matching items", async () => {
+    render(<SearchView items={[...fixtureItems, nonMatchingItem]} />);
 
     await userEvent.type(screen.getByLabelText("Search inbox"), "验证码");
 
     expect(screen.getByText("客户反馈：登录验证码收不到")).toBeInTheDocument();
+    expect(screen.queryByText("报销发票整理")).not.toBeInTheDocument();
+  });
+
+  it("shows an empty result state for a query with no matches", async () => {
+    render(<SearchView items={[...fixtureItems, nonMatchingItem]} />);
+
+    await userEvent.type(screen.getByLabelText("Search inbox"), "不存在的关键词");
+
+    expect(screen.getByText("No matches")).toBeInTheDocument();
+    expect(screen.queryByText("客户反馈：登录验证码收不到")).not.toBeInTheDocument();
+    expect(screen.queryByText("报销发票整理")).not.toBeInTheDocument();
   });
 });

@@ -322,7 +322,7 @@ select {
 .settings-section input[type="text"]:focus,
 .settings-section input[type="password"]:focus,
 .settings-section select:focus,
-.segmented-control button:focus-visible,
+.segmented-control label:has(input:focus-visible),
 .pending-actions button:focus-visible,
 .capture-panel textarea:focus {
   border-color: #2563eb;
@@ -423,18 +423,30 @@ select {
   gap: 8px;
 }
 
-.segmented-control button {
+.segmented-control label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-width: 0;
   border: 1px solid #cfd6df;
   border-radius: 8px;
   background: #ffffff;
   color: #1f2937;
   cursor: pointer;
+  font-weight: 700;
   padding: 9px 10px;
   text-align: center;
 }
 
-.segmented-control button.active {
+.segmented-control input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.segmented-control label.active {
   border-color: #0f766e;
   background: #ecfdf5;
   color: #115e59;

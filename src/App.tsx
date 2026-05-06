@@ -9,6 +9,16 @@ import { createTextItem, listItems, processItem } from "./lib/api";
 import { fixtureItems } from "./lib/fixtures";
 import type { InboxItem } from "./lib/types";
 
+export function mergeRetryResult(existing: InboxItem, updated: InboxItem): InboxItem {
+  return {
+    ...existing,
+    ...updated,
+    tags: updated.tags.length > 0 ? updated.tags : existing.tags,
+    todos: updated.todos.length > 0 ? updated.todos : existing.todos,
+    reminders: updated.reminders.length > 0 ? updated.reminders : existing.reminders,
+  };
+}
+
 export default function App() {
   const [activeView, setActiveView] = useState("Inbox");
   const [items, setItems] = useState<InboxItem[]>(fixtureItems);
@@ -48,7 +58,9 @@ export default function App() {
     setError(null);
     try {
       const updated = await processItem(itemId);
-      setItems((current) => current.map((item) => (item.id === itemId ? updated : item)));
+      setItems((current) =>
+        current.map((item) => (item.id === itemId ? mergeRetryResult(item, updated) : item)),
+      );
     } catch (retryError) {
       setError(retryError instanceof Error ? retryError.message : String(retryError));
     }

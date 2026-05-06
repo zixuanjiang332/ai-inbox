@@ -13,6 +13,13 @@ export default function SettingsView() {
   const [localOnly, setLocalOnly] = useState(true);
   const [sendForEnrichment, setSendForEnrichment] = useState(false);
 
+  function handleLocalOnlyChange(enabled: boolean) {
+    setLocalOnly(enabled);
+    if (enabled) {
+      setSendForEnrichment(false);
+    }
+  }
+
   return (
     <div className="settings-grid">
       <section className="settings-section" aria-labelledby="ai-mode-heading">
@@ -20,18 +27,21 @@ export default function SettingsView() {
           <h2 id="ai-mode-heading">AI mode</h2>
           <span>{aiMode}</span>
         </div>
-        <div className="segmented-control" role="radiogroup" aria-label="AI mode">
+        <div className="segmented-control" aria-label="AI mode">
           {aiModes.map((mode) => (
-            <button
-              aria-checked={aiMode === mode.value}
+            <label
               className={aiMode === mode.value ? "active" : ""}
               key={mode.value}
-              role="radio"
-              type="button"
-              onClick={() => setAiMode(mode.value)}
             >
+              <input
+                type="radio"
+                name="ai-mode"
+                value={mode.value}
+                checked={aiMode === mode.value}
+                onChange={() => setAiMode(mode.value)}
+              />
               {mode.label}
-            </button>
+            </label>
           ))}
         </div>
       </section>
@@ -68,14 +78,14 @@ export default function SettingsView() {
           <input
             type="checkbox"
             checked={localOnly}
-            onChange={(event) => setLocalOnly(event.target.checked)}
+            onChange={(event) => handleLocalOnlyChange(event.target.checked)}
           />
           <span>Local-only mode</span>
         </label>
         <label className="toggle-row">
           <input
             type="checkbox"
-            checked={sendForEnrichment}
+            checked={!localOnly && sendForEnrichment}
             disabled={localOnly}
             onChange={(event) => setSendForEnrichment(event.target.checked)}
           />
