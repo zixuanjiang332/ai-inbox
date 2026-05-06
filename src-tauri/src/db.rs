@@ -1,0 +1,179 @@
+use crate::errors::{AppError, AppResult};
+use crate::models::{CreateTextItem, InboxItem, SourceType};
+use chrono::Utc;
+use rusqlite::{params, Connection};
+use std::path::Path;
+use uuid::Uuid;
+
+pub fn open_database(path: &Path) -> AppResult<Connection> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let conn = Connection::open(path)?;
+    migrate(&conn)?;
+    Ok(conn)
+}
+
+pub fn migrate(conn: &Connection) -> AppResult<()> {
+    conn.execute_batch(
+        r#"
+        PRAGMA foreign_keys = ON;
+
+        CREATE TABLE IF NOT EXISTS inbox_items (
+            id TEXT PRIMARY KEY,
+            source_type TEXT NOT NULL,
+            source_label TEXT NOT NULL,
+            title TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            extracted_text TEXT NOT NULL,
+            original_text TEXT NOT NULL,
+            file_path TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            status TEXT NOT NULL,
+            importance TEXT NOT NULL,
+            error_message TEXT
+        );
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS inbox_items_fts
+        USING fts5(id UNINDEXED, title, summary, extracted_text, original_text);
+        "#,
+    )?;
+    Ok(())
+}
+
+pub fn insert_text_item(conn: &Connection, input: CreateTextItem) -> AppResult<InboxItem> {
+    let text = input.text.trim();
+    if text.is_empty() {
+        return Err(AppError::InvalidRequest(
+            "Captured text cannot be empty".to_string(),
+        ));
+    }
+
+    let now = Utc::now().to_rfc3339();
+    let id = Uuid::new_v4().to_string();
+    let title = text.chars().take(48).collect::<String>();
+    let source_label = input.source_label.unwrap_or_else(|| "Manual".to_string());
+
+    let item = InboxItem {
+        id,
+        source_type: input.source_type,
+        source_label,
+        title,
+        summary: String::new(),
+        extracted_text: text.to_string(),
+        original_text: text.to_string(),
+        file_path: None,
+        created_at: now.clone(),
+        updated_at: now,
+        status: "pending".to_string(),
+        importance: "normal".to_string(),
+        error_message: None,
+    };
+
+    conn.execute(
+        r#"
+        INSERT INTO inbox_items (
+            id, source_type, source_label, title, summary, extracted_text,
+            original_text, file_path, created_at, updated_at, status, importance, error_message
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+        "#,
+        params![
+            item.id,
+            item.source_type.as_str(),
+            item.source_label,
+            item.title,
+            item.summary,
+            item.extracted_text,
+            item.original_text,
+            item.file_path,
+            item.created_at,
+            item.updated_at,
+            item.status,
+            item.importance,
+            item.error_message
+        ],
+    )?;
+
+    conn.execute(
+        "INSERT INTO inbox_items_fts (id, title, summary, extracted_text, original_text) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![item.id, item.title, item.summary, item.extracted_text, item.original_text],
+    )?;
+
+    Ok(item)
+}
+
+pub fn list_items(conn: &Connection) -> AppResult<Vec<InboxItem>> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT id, source_type, source_label, title, summary, extracted_text,
+               original_text, file_path, created_at, updated_at, status, importance, error_message
+        FROM inbox_items
+        ORDER BY created_at DESC
+        "#,
+    )?;
+
+    let rows = stmt.query_map([], row_to_item)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+fn row_to_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<InboxItem> {
+    let source_text: String = row.get(1)?;
+    Ok(InboxItem {
+        id: row.get(0)?,
+        source_type: parse_source_type(&source_text),
+        source_label: row.get(2)?,
+        title: row.get(3)?,
+        summary: row.get(4)?,
+        extracted_text: row.get(5)?,
+        original_text: row.get(6)?,
+        file_path: row.get(7)?,
+        created_at: row.get(8)?,
+        updated_at: row.get(9)?,
+        status: row.get(10)?,
+        importance: row.get(11)?,
+        error_message: row.get(12)?,
+    })
+}
+
+fn parse_source_type(value: &str) -> SourceType {
+    match value {
+        "clipboard" => SourceType::Clipboard,
+        "file" => SourceType::File,
+        "image" => SourceType::Image,
+        "screenshot" => SourceType::Screenshot,
+        "watched_folder" => SourceType::WatchedFolder,
+        "notification_text" => SourceType::NotificationText,
+        _ => SourceType::ManualText,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::SourceType;
+
+    #[test]
+    fn insert_and_list_text_item() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+
+        let item = insert_text_item(
+            &conn,
+            CreateTextItem {
+                text: "明天上午提醒我整理发票".to_string(),
+                source_type: SourceType::ManualText,
+                source_label: Some("Manual".to_string()),
+            },
+        )
+        .unwrap();
+
+        assert_eq!(item.source_type, SourceType::ManualText);
+        assert_eq!(item.status, "pending");
+        assert!(item.title.contains("明天上午提醒我整理发票"));
+
+        let items = list_items(&conn).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, item.id);
+    }
+}
