@@ -1,6 +1,6 @@
 use crate::db;
 use crate::errors::AppResult;
-use crate::models::{CreateTextItem, InboxItem};
+use crate::models::{CreateTextItem, HydratedInboxItem, InboxItem};
 use crate::processor;
 use rusqlite::Connection;
 use std::io::{Error, ErrorKind};
@@ -28,6 +28,23 @@ pub fn list_items_in_state(state: &AppState) -> AppResult<Vec<InboxItem>> {
         crate::errors::AppError::InvalidRequest("Database connection is unavailable".to_string())
     })?;
     db::list_items(&conn)
+}
+
+pub fn list_hydrated_items_in_state(state: &AppState) -> AppResult<Vec<HydratedInboxItem>> {
+    let conn = state.conn.lock().map_err(|_| {
+        crate::errors::AppError::InvalidRequest("Database connection is unavailable".to_string())
+    })?;
+    db::list_hydrated_items(&conn)
+}
+
+pub fn search_items_in_state(
+    state: &AppState,
+    query: String,
+) -> AppResult<Vec<HydratedInboxItem>> {
+    let conn = state.conn.lock().map_err(|_| {
+        crate::errors::AppError::InvalidRequest("Database connection is unavailable".to_string())
+    })?;
+    db::search_hydrated_items(&conn, &query)
 }
 
 pub fn create_file_item_in_state(state: &AppState, path: String) -> Result<InboxItem, String> {
@@ -102,6 +119,19 @@ pub fn create_file_item(state: State<'_, AppState>, path: String) -> Result<Inbo
 #[tauri::command]
 pub fn list_items(state: State<'_, AppState>) -> Result<Vec<InboxItem>, String> {
     list_items_in_state(&state).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn list_hydrated_items(state: State<'_, AppState>) -> Result<Vec<HydratedInboxItem>, String> {
+    list_hydrated_items_in_state(&state).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn search_items(
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<Vec<HydratedInboxItem>, String> {
+    search_items_in_state(&state, query).map_err(|error| error.user_message().to_string())
 }
 
 #[tauri::command]

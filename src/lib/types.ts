@@ -76,3 +76,22 @@ export interface BackendInboxItem {
   importance: Importance;
   error_message: string | null;
 }
+
+export interface BackendHydratedInboxItem extends BackendInboxItem {
+  tags: Tag[];
+  todos: Array<{
+    id: string;
+    item_id: string;
+    text: string;
+    completed: boolean;
+    due_at: string | null;
+    created_at: string;
+  }>;
+  reminders: Array<{
+    id: string;
+    item_id: string;
+    text: string;
+    remind_at: string | null;
+    status: "scheduled" | "sent" | "cancelled";
+  }>;
+}

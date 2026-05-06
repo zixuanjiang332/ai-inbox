@@ -333,6 +333,107 @@ pub fn list_items(conn: &Connection) -> AppResult<Vec<InboxItem>> {
     rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
 }
 
+pub fn list_hydrated_items(
+    conn: &Connection,
+) -> AppResult<Vec<crate::models::HydratedInboxItem>> {
+    let items = list_items(conn)?;
+    items
+        .into_iter()
+        .map(|item| hydrate_item(conn, item))
+        .collect::<AppResult<Vec<_>>>()
+}
+
+pub fn search_hydrated_items(
+    conn: &Connection,
+    query: &str,
+) -> AppResult<Vec<crate::models::HydratedInboxItem>> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return list_hydrated_items(conn);
+    }
+
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT i.id, i.source_type, i.source_label, i.title, i.summary, i.extracted_text,
+               i.original_text, i.file_path, i.created_at, i.updated_at, i.status, i.importance, i.error_message
+        FROM inbox_items i
+        JOIN inbox_items_fts ON inbox_items_fts.id = i.id
+        WHERE inbox_items_fts MATCH ?1
+        ORDER BY i.created_at DESC
+        "#,
+    )?;
+
+    let rows = stmt.query_map(params![trimmed], row_to_item)?;
+    rows.map(|row| hydrate_item(conn, row?))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(AppError::from)
+}
+
+fn hydrate_item(
+    conn: &Connection,
+    item: InboxItem,
+) -> AppResult<crate::models::HydratedInboxItem> {
+    let tags = load_tags(conn, &item.id)?;
+    let todos = load_todos(conn, &item.id)?;
+    let reminders = load_reminders(conn, &item.id)?;
+    Ok(crate::models::HydratedInboxItem {
+        item,
+        tags,
+        todos,
+        reminders,
+    })
+}
+
+fn load_tags(conn: &Connection, item_id: &str) -> AppResult<Vec<crate::models::TagRecord>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id, t.name, t.color FROM tags t JOIN inbox_item_tags it ON it.tag_id = t.id WHERE it.item_id = ?1 ORDER BY t.name",
+    )?;
+    let rows = stmt.query_map(params![item_id], |row| {
+        Ok(crate::models::TagRecord {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            color: row.get(2)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+fn load_todos(conn: &Connection, item_id: &str) -> AppResult<Vec<crate::models::TodoRecord>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, item_id, text, completed, due_at, created_at FROM todos WHERE item_id = ?1 ORDER BY created_at",
+    )?;
+    let rows = stmt.query_map(params![item_id], |row| {
+        Ok(crate::models::TodoRecord {
+            id: row.get(0)?,
+            item_id: row.get(1)?,
+            text: row.get(2)?,
+            completed: row.get::<_, i64>(3)? == 1,
+            due_at: row.get(4)?,
+            created_at: row.get(5)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+fn load_reminders(
+    conn: &Connection,
+    item_id: &str,
+) -> AppResult<Vec<crate::models::ReminderRecord>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, item_id, text, remind_at, status FROM reminders WHERE item_id = ?1 ORDER BY remind_at",
+    )?;
+    let rows = stmt.query_map(params![item_id], |row| {
+        Ok(crate::models::ReminderRecord {
+            id: row.get(0)?,
+            item_id: row.get(1)?,
+            text: row.get(2)?,
+            remind_at: row.get(3)?,
+            status: row.get(4)?,
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
 fn row_to_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<InboxItem> {
     let source_text: String = row.get(1)?;
     Ok(InboxItem {
@@ -535,5 +636,43 @@ mod tests {
         assert_eq!(old_todo_count, 0);
         assert_eq!(reminder_count, 1);
         assert_eq!(old_reminder_count, 0);
+    }
+
+    #[test]
+    fn list_items_includes_enriched_tags_todos_and_reminders() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+
+        let item = insert_text_item(
+            &conn,
+            CreateTextItem {
+                text: "明天提醒我提交发票".to_string(),
+                source_type: SourceType::ManualText,
+                source_label: None,
+            },
+        )
+        .unwrap();
+
+        let enrichment = crate::models::Enrichment {
+            title: "发票提醒".to_string(),
+            summary: "明天提交发票".to_string(),
+            tags: vec!["财务".to_string(), "提醒".to_string()],
+            todos: vec![crate::models::TodoSuggestion {
+                text: "提交发票".to_string(),
+                due_at: None,
+            }],
+            reminders: vec![crate::models::ReminderSuggestion {
+                text: "提交发票".to_string(),
+                remind_at: None,
+            }],
+            importance: "normal".to_string(),
+        };
+
+        apply_enrichment(&conn, &item.id, &enrichment).unwrap();
+        let hydrated = list_hydrated_items(&conn).unwrap();
+
+        assert_eq!(hydrated[0].tags.len(), 2);
+        assert_eq!(hydrated[0].todos[0].text, "提交发票");
+        assert_eq!(hydrated[0].reminders[0].text, "提交发票");
     }
 }

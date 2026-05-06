@@ -35,6 +35,8 @@ pub fn run() {
             commands::create_text_item,
             commands::create_file_item,
             commands::list_items,
+            commands::list_hydrated_items,
+            commands::search_items,
             commands::process_item,
             commands::validate_watch_folder,
             commands::preview_notification

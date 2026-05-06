@@ -51,6 +51,41 @@ pub struct InboxItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TagRecord {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TodoRecord {
+    pub id: String,
+    pub item_id: String,
+    pub text: String,
+    pub completed: bool,
+    pub due_at: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReminderRecord {
+    pub id: String,
+    pub item_id: String,
+    pub text: String,
+    pub remind_at: Option<String>,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HydratedInboxItem {
+    #[serde(flatten)]
+    pub item: InboxItem,
+    pub tags: Vec<TagRecord>,
+    pub todos: Vec<TodoRecord>,
+    pub reminders: Vec<ReminderRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TodoSuggestion {
     pub text: String,
     pub due_at: Option<String>,
