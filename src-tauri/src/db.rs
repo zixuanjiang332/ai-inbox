@@ -67,7 +67,7 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
         CREATE VIRTUAL TABLE IF NOT EXISTS inbox_items_fts
         USING fts5(id UNINDEXED, title, summary, extracted_text, original_text);
 
-        PRAGMA user_version = 1;
+        PRAGMA user_version = 2;
         "#,
     )?;
     Ok(())
@@ -191,6 +191,16 @@ pub fn apply_enrichment(
         ],
     )?;
 
+    tx.execute(
+        "DELETE FROM inbox_item_tags WHERE item_id = ?1",
+        params![item_id],
+    )?;
+    tx.execute("DELETE FROM todos WHERE item_id = ?1", params![item_id])?;
+    tx.execute(
+        "DELETE FROM reminders WHERE item_id = ?1",
+        params![item_id],
+    )?;
+
     for tag in &enrichment.tags {
         let tag_id = format!("tag-{}", tag);
         tx.execute(
@@ -283,7 +293,7 @@ fn parse_source_type(value: &str) -> SourceType {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::SourceType;
+    use crate::models::{Enrichment, ReminderSuggestion, SourceType, TodoSuggestion};
 
     #[test]
     fn insert_and_list_text_item() {
@@ -317,6 +327,117 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 1);
+        assert_eq!(version, 2);
+    }
+
+    #[test]
+    fn apply_enrichment_replaces_previous_derived_rows() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+
+        let item = insert_text_item(
+            &conn,
+            CreateTextItem {
+                text: "明天提醒我提交周报".to_string(),
+                source_type: SourceType::ManualText,
+                source_label: Some("Manual".to_string()),
+            },
+        )
+        .unwrap();
+
+        apply_enrichment(
+            &conn,
+            &item.id,
+            &Enrichment {
+                title: "周报".to_string(),
+                summary: "提交周报".to_string(),
+                tags: vec!["工作".to_string()],
+                todos: vec![TodoSuggestion {
+                    text: "提交周报".to_string(),
+                    due_at: None,
+                }],
+                reminders: vec![ReminderSuggestion {
+                    text: "提交周报".to_string(),
+                    remind_at: None,
+                }],
+                importance: "normal".to_string(),
+            },
+        )
+        .unwrap();
+
+        apply_enrichment(
+            &conn,
+            &item.id,
+            &Enrichment {
+                title: "发票".to_string(),
+                summary: "提交发票".to_string(),
+                tags: vec!["财务".to_string()],
+                todos: vec![TodoSuggestion {
+                    text: "提交发票".to_string(),
+                    due_at: None,
+                }],
+                reminders: vec![ReminderSuggestion {
+                    text: "提交发票".to_string(),
+                    remind_at: None,
+                }],
+                importance: "high".to_string(),
+            },
+        )
+        .unwrap();
+
+        let tag_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM inbox_item_tags WHERE item_id = ?1",
+                params![item.id.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let old_tag_count: i64 = conn
+            .query_row(
+                r#"
+                SELECT COUNT(*)
+                FROM inbox_item_tags it
+                JOIN tags t ON t.id = it.tag_id
+                WHERE it.item_id = ?1 AND t.name = '工作'
+                "#,
+                params![item.id.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let todo_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM todos WHERE item_id = ?1",
+                params![item.id.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let old_todo_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM todos WHERE item_id = ?1 AND text = '提交周报'",
+                params![item.id.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let reminder_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM reminders WHERE item_id = ?1",
+                params![item.id.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let old_reminder_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM reminders WHERE item_id = ?1 AND text = '提交周报'",
+                params![item.id.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        assert_eq!(tag_count, 1);
+        assert_eq!(old_tag_count, 0);
+        assert_eq!(todo_count, 1);
+        assert_eq!(old_todo_count, 0);
+        assert_eq!(reminder_count, 1);
+        assert_eq!(old_reminder_count, 0);
     }
 }
