@@ -114,6 +114,7 @@ export default function App() {
             items={items}
             busy={busy}
             onCaptureText={handleCaptureText}
+            onCaptureOcrText={handleCaptureText}
             onImportFiles={handleImportFiles}
             onCaptureError={setError}
           />

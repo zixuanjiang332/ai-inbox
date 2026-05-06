@@ -6,6 +6,7 @@ interface InboxViewProps {
   items: InboxItem[];
   busy: boolean;
   onCaptureText: (text: string) => Promise<boolean>;
+  onCaptureOcrText?: (text: string) => Promise<boolean> | boolean | void;
   onImportFiles?: (paths: string[]) => Promise<void> | void;
   onCaptureError?: (message: string) => void;
 }
@@ -14,6 +15,7 @@ export default function InboxView({
   items,
   busy,
   onCaptureText,
+  onCaptureOcrText,
   onImportFiles,
   onCaptureError,
 }: InboxViewProps) {
@@ -22,6 +24,7 @@ export default function InboxView({
       <CapturePanel
         busy={busy}
         onCaptureText={onCaptureText}
+        onCaptureOcrText={onCaptureOcrText}
         onImportFiles={onImportFiles}
         onCaptureError={onCaptureError}
       />

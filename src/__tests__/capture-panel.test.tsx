@@ -2,10 +2,17 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { open } from "@tauri-apps/plugin-dialog";
+import { createWorker } from "tesseract.js";
 import CapturePanel from "../components/CapturePanel";
+
+type MockTesseractWorker = Awaited<ReturnType<typeof createWorker>>;
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn(),
+}));
+
+vi.mock("tesseract.js", () => ({
+  createWorker: vi.fn(),
 }));
 
 describe("CapturePanel", () => {
@@ -121,6 +128,82 @@ describe("CapturePanel", () => {
 
     expect(open).toHaveBeenCalledWith({ multiple: true, directory: false });
     expect(onImportFiles).toHaveBeenCalledWith(["C:/tmp/one.pdf", "C:/tmp/two.txt"]);
+  });
+
+  it("ignores image OCR picker cancellation", async () => {
+    const onCaptureOcrText = vi.fn();
+    vi.mocked(open).mockResolvedValue(null);
+    render(
+      <CapturePanel
+        onCaptureText={vi.fn()}
+        onCaptureOcrText={onCaptureOcrText}
+        busy={false}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Import image OCR" }));
+
+    expect(open).toHaveBeenCalledWith({
+      multiple: false,
+      directory: false,
+      filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "bmp"] }],
+    });
+    expect(createWorker).not.toHaveBeenCalled();
+    expect(onCaptureOcrText).not.toHaveBeenCalled();
+  });
+
+  it("captures OCR text from a selected image", async () => {
+    const worker = {
+      recognize: vi.fn().mockResolvedValue({ data: { text: "  请明天提醒我交材料  " } }),
+      terminate: vi.fn().mockResolvedValue(undefined),
+    };
+    const onCaptureOcrText = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(open).mockResolvedValue("C:/Users/PC/Pictures/screenshot.png");
+    vi.mocked(createWorker).mockResolvedValue(worker as unknown as MockTesseractWorker);
+    render(
+      <CapturePanel
+        onCaptureText={vi.fn()}
+        onCaptureOcrText={onCaptureOcrText}
+        busy={false}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Import image OCR" }));
+
+    expect(createWorker).toHaveBeenCalledWith("chi_sim+eng");
+    expect(worker.recognize).toHaveBeenCalledWith("C:/Users/PC/Pictures/screenshot.png");
+    expect(worker.terminate).toHaveBeenCalled();
+    expect(onCaptureOcrText).toHaveBeenCalledWith(
+      expect.stringContaining("Image: screenshot.png"),
+    );
+    expect(onCaptureOcrText).toHaveBeenCalledWith(
+      expect.stringContaining("请明天提醒我交材料"),
+    );
+  });
+
+  it("reports OCR failures and terminates the worker", async () => {
+    const worker = {
+      recognize: vi.fn().mockRejectedValue(new Error("ocr failed")),
+      terminate: vi.fn().mockResolvedValue(undefined),
+    };
+    const onCaptureOcrText = vi.fn();
+    const onCaptureError = vi.fn();
+    vi.mocked(open).mockResolvedValue("C:/Users/PC/Pictures/screenshot.png");
+    vi.mocked(createWorker).mockResolvedValue(worker as unknown as MockTesseractWorker);
+    render(
+      <CapturePanel
+        onCaptureText={vi.fn()}
+        onCaptureOcrText={onCaptureOcrText}
+        onCaptureError={onCaptureError}
+        busy={false}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Import image OCR" }));
+
+    expect(onCaptureOcrText).not.toHaveBeenCalled();
+    expect(onCaptureError).toHaveBeenCalledWith("Could not read image text.");
+    expect(worker.terminate).toHaveBeenCalled();
   });
 
   it("imports file paths exposed during drop", () => {

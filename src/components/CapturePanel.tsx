@@ -1,9 +1,12 @@
 import { DragEvent, FormEvent, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { createWorker } from "tesseract.js";
+import { createOcrCaptureText } from "../lib/ocr";
 
 interface CapturePanelProps {
   busy: boolean;
   onCaptureText: (text: string) => Promise<boolean> | boolean | void;
+  onCaptureOcrText?: (text: string) => Promise<boolean> | boolean | void;
   onImportFiles?: (paths: string[]) => Promise<void> | void;
   onCaptureError?: (message: string) => void;
 }
@@ -37,10 +40,12 @@ function extractRuntimeFilePaths(files: FileList | File[] | null | undefined): s
 export default function CapturePanel({
   busy,
   onCaptureText,
+  onCaptureOcrText,
   onImportFiles,
   onCaptureError,
 }: CapturePanelProps) {
   const [text, setText] = useState("");
+  const [ocrBusy, setOcrBusy] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -84,6 +89,38 @@ export default function CapturePanel({
     }
   }
 
+  async function handleImagePicker() {
+    let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
+    setOcrBusy(true);
+
+    try {
+      const selected = await open({
+        multiple: false,
+        directory: false,
+        filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "bmp"] }],
+      });
+      if (!selected || Array.isArray(selected)) {
+        return;
+      }
+
+      worker = await createWorker("chi_sim+eng");
+      const result = await worker.recognize(selected);
+      const captureText = createOcrCaptureText(selected, result.data.text);
+      await onCaptureOcrText?.(captureText);
+    } catch {
+      onCaptureError?.("Could not read image text.");
+    } finally {
+      if (worker) {
+        try {
+          await worker.terminate();
+        } catch {
+          // Ignore cleanup failures after the primary OCR result has already been handled.
+        }
+      }
+      setOcrBusy(false);
+    }
+  }
+
   function handleDragOver(event: DragEvent<HTMLFormElement>) {
     event.preventDefault();
   }
@@ -121,6 +158,9 @@ export default function CapturePanel({
           onClick={handleFilePicker}
         >
           Import files
+        </button>
+        <button type="button" disabled={busy || ocrBusy} onClick={handleImagePicker}>
+          Import image OCR
         </button>
         <button type="button" disabled={busy} onClick={handleClipboard}>
           Save clipboard
