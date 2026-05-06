@@ -6,12 +6,13 @@ interface InboxViewProps {
   items: InboxItem[];
   busy: boolean;
   onCaptureText: (text: string) => Promise<boolean>;
+  onImportFiles?: (paths: string[]) => Promise<void> | void;
 }
 
-export default function InboxView({ items, busy, onCaptureText }: InboxViewProps) {
+export default function InboxView({ items, busy, onCaptureText, onImportFiles }: InboxViewProps) {
   return (
     <div className="view-stack">
-      <CapturePanel busy={busy} onCaptureText={onCaptureText} />
+      <CapturePanel busy={busy} onCaptureText={onCaptureText} onImportFiles={onImportFiles} />
       <div className="card-list">
         {items.map((item) => (
           <ItemCard item={item} key={item.id} />

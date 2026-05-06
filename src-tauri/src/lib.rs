@@ -1,6 +1,7 @@
 mod commands;
 mod db;
 mod errors;
+mod files;
 mod models;
 mod processor;
 mod providers;
@@ -30,6 +31,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::create_text_item,
+            commands::create_file_item,
             commands::list_items,
             commands::process_item
         ])

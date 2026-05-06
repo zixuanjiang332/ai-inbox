@@ -28,4 +28,15 @@ describe("CapturePanel", () => {
 
     expect(screen.getByLabelText("Capture text")).toHaveValue("保留这段失败的输入");
   });
+
+  it("calls import files with an empty path list placeholder", async () => {
+    const onImportFiles = vi.fn();
+    render(
+      <CapturePanel onCaptureText={vi.fn()} onImportFiles={onImportFiles} busy={false} />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Import files" }));
+
+    expect(onImportFiles).toHaveBeenCalledWith([]);
+  });
 });

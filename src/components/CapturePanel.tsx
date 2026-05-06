@@ -3,9 +3,10 @@ import { FormEvent, useState } from "react";
 interface CapturePanelProps {
   busy: boolean;
   onCaptureText: (text: string) => Promise<boolean> | boolean | void;
+  onImportFiles?: (paths: string[]) => Promise<void> | void;
 }
 
-export default function CapturePanel({ busy, onCaptureText }: CapturePanelProps) {
+export default function CapturePanel({ busy, onCaptureText, onImportFiles }: CapturePanelProps) {
   const [text, setText] = useState("");
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -31,6 +32,9 @@ export default function CapturePanel({ busy, onCaptureText }: CapturePanelProps)
         rows={4}
       />
       <div className="capture-actions">
+        <button type="button" disabled={busy} onClick={() => onImportFiles?.([])}>
+          Import files
+        </button>
         <button type="submit" disabled={busy || text.trim().length === 0}>
           Save text
         </button>

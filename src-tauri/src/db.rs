@@ -74,7 +74,38 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
 }
 
 pub fn insert_text_item(conn: &Connection, input: CreateTextItem) -> AppResult<InboxItem> {
-    let text = input.text.trim();
+    let source_label = input.source_label.unwrap_or_else(|| "Manual".to_string());
+    insert_inbox_item(conn, &input.text, input.source_type, source_label, None)
+}
+
+pub fn insert_file_item(
+    conn: &Connection,
+    capture_text: String,
+    file_path: String,
+) -> AppResult<InboxItem> {
+    if file_path.trim().is_empty() {
+        return Err(AppError::InvalidRequest(
+            "File path cannot be empty".to_string(),
+        ));
+    }
+
+    insert_inbox_item(
+        conn,
+        &capture_text,
+        SourceType::File,
+        "File".to_string(),
+        Some(file_path),
+    )
+}
+
+fn insert_inbox_item(
+    conn: &Connection,
+    text: &str,
+    source_type: SourceType,
+    source_label: String,
+    file_path: Option<String>,
+) -> AppResult<InboxItem> {
+    let text = text.trim();
     if text.is_empty() {
         return Err(AppError::InvalidRequest(
             "Captured text cannot be empty".to_string(),
@@ -84,17 +115,16 @@ pub fn insert_text_item(conn: &Connection, input: CreateTextItem) -> AppResult<I
     let now = Utc::now().to_rfc3339();
     let id = Uuid::new_v4().to_string();
     let title = text.chars().take(48).collect::<String>();
-    let source_label = input.source_label.unwrap_or_else(|| "Manual".to_string());
 
     let item = InboxItem {
         id,
-        source_type: input.source_type,
+        source_type,
         source_label,
         title,
         summary: String::new(),
         extracted_text: text.to_string(),
         original_text: text.to_string(),
-        file_path: None,
+        file_path,
         created_at: now.clone(),
         updated_at: now,
         status: "pending".to_string(),
@@ -372,6 +402,25 @@ mod tests {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
         assert_eq!(version, 2);
+    }
+
+    #[test]
+    fn insert_file_item_persists_file_path() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+
+        let item = insert_file_item(
+            &conn,
+            "File name: receipt.pdf\nExtension: pdf\nSize bytes: 42\nPath: C:\\Temp\\receipt.pdf"
+                .to_string(),
+            "C:\\Temp\\receipt.pdf".to_string(),
+        )
+        .unwrap();
+
+        let persisted = get_item(&conn, &item.id).unwrap();
+        assert_eq!(persisted.source_type, SourceType::File);
+        assert_eq!(persisted.source_label, "File");
+        assert_eq!(persisted.file_path, Some("C:\\Temp\\receipt.pdf".to_string()));
     }
 
     #[test]
