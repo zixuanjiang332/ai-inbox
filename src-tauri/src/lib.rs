@@ -10,6 +10,7 @@ mod watchers;
 
 use commands::AppState;
 use std::sync::Mutex;
+use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, WindowEvent};
@@ -18,27 +19,97 @@ use tauri_plugin_global_shortcut::{
 };
 
 fn setup_tray_and_shortcut(app: &mut tauri::App) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "show", "Show AI Inbox", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "tray-show", "Show AI Inbox", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "tray-quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
 
     TrayIconBuilder::new()
+        .icon(tray_icon_image())
+        .tooltip("AI Inbox")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "show" => show_main_window(app),
-            "quit" => app.exit(0),
+            "tray-show" => show_main_window(app),
+            "tray-quit" => app.exit(0),
             _ => {}
         })
         .build(app)?;
 
     let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-    app.global_shortcut().on_shortcut(shortcut, |app, _, event| {
+    if let Err(error) = app.global_shortcut().on_shortcut(shortcut, |app, _, event| {
         if event.state() == ShortcutState::Pressed {
             show_main_window(app);
         }
-    })?;
+    }) {
+        eprintln!("Failed to register global shortcut Ctrl+Shift+Space: {error}");
+    }
 
     Ok(())
+}
+
+fn tray_icon_image() -> Image<'static> {
+    const SIZE: u32 = 32;
+    let mut rgba = vec![0; (SIZE * SIZE * 4) as usize];
+
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let corner_x = if x < 8 {
+                8 - x
+            } else if x > 23 {
+                x - 23
+            } else {
+                0
+            };
+            let corner_y = if y < 8 {
+                8 - y
+            } else if y > 23 {
+                y - 23
+            } else {
+                0
+            };
+
+            if corner_x * corner_x + corner_y * corner_y <= 25 {
+                set_icon_pixel(&mut rgba, x, y, [20, 130, 120, 255]);
+            }
+        }
+    }
+
+    for y in 9..20 {
+        for x in 8..24 {
+            if x == 8 || x == 23 || y == 9 {
+                set_icon_pixel(&mut rgba, x, y, [245, 250, 250, 255]);
+            }
+        }
+    }
+
+    for y in 18..23 {
+        for x in 7..25 {
+            if y == 22 || x == 7 || x == 24 || (y == 18 && !(13..19).contains(&x)) {
+                set_icon_pixel(&mut rgba, x, y, [245, 250, 250, 255]);
+            }
+        }
+    }
+
+    for y in 12..16 {
+        for x in 11..15 {
+            if x == 11 || x == 14 || y == 12 {
+                set_icon_pixel(&mut rgba, x, y, [180, 245, 120, 255]);
+            }
+        }
+    }
+
+    for y in 12..17 {
+        set_icon_pixel(&mut rgba, 18, y, [180, 245, 120, 255]);
+        set_icon_pixel(&mut rgba, 20, y, [180, 245, 120, 255]);
+    }
+    set_icon_pixel(&mut rgba, 19, 12, [180, 245, 120, 255]);
+
+    Image::new_owned(rgba, SIZE, SIZE)
+}
+
+fn set_icon_pixel(rgba: &mut [u8], x: u32, y: u32, color: [u8; 4]) {
+    const SIZE: u32 = 32;
+    let index = ((y * SIZE + x) * 4) as usize;
+    rgba[index..index + 4].copy_from_slice(&color);
 }
 
 fn show_main_window(app: &AppHandle) {
