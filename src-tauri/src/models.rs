@@ -49,3 +49,25 @@ pub struct InboxItem {
     pub importance: String,
     pub error_message: Option<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TodoSuggestion {
+    pub text: String,
+    pub due_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReminderSuggestion {
+    pub text: String,
+    pub remind_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Enrichment {
+    pub title: String,
+    pub summary: String,
+    pub tags: Vec<String>,
+    pub todos: Vec<TodoSuggestion>,
+    pub reminders: Vec<ReminderSuggestion>,
+    pub importance: String,
+}

@@ -35,6 +35,35 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
             error_message TEXT
         );
 
+        CREATE TABLE IF NOT EXISTS tags (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE,
+            color TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS inbox_item_tags (
+            item_id TEXT NOT NULL REFERENCES inbox_items(id) ON DELETE CASCADE,
+            tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+            PRIMARY KEY (item_id, tag_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS todos (
+            id TEXT PRIMARY KEY,
+            item_id TEXT NOT NULL REFERENCES inbox_items(id) ON DELETE CASCADE,
+            text TEXT NOT NULL,
+            completed INTEGER NOT NULL DEFAULT 0,
+            due_at TEXT,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS reminders (
+            id TEXT PRIMARY KEY,
+            item_id TEXT NOT NULL REFERENCES inbox_items(id) ON DELETE CASCADE,
+            text TEXT NOT NULL,
+            remind_at TEXT,
+            status TEXT NOT NULL
+        );
+
         CREATE VIRTUAL TABLE IF NOT EXISTS inbox_items_fts
         USING fts5(id UNINDEXED, title, summary, extracted_text, original_text);
 
@@ -111,6 +140,99 @@ pub fn insert_text_item(conn: &Connection, input: CreateTextItem) -> AppResult<I
     tx.commit()?;
 
     Ok(item)
+}
+
+pub fn apply_enrichment(
+    conn: &Connection,
+    item_id: &str,
+    enrichment: &crate::models::Enrichment,
+) -> AppResult<()> {
+    let now = Utc::now().to_rfc3339();
+    let tx = conn.unchecked_transaction()?;
+
+    tx.execute(
+        "UPDATE inbox_items SET title = ?1, summary = ?2, importance = ?3, status = 'processed', updated_at = ?4, error_message = NULL WHERE id = ?5",
+        params![
+            enrichment.title.as_str(),
+            enrichment.summary.as_str(),
+            enrichment.importance.as_str(),
+            now.as_str(),
+            item_id
+        ],
+    )?;
+
+    let item = {
+        let mut stmt = tx.prepare(
+            r#"
+            SELECT id, source_type, source_label, title, summary, extracted_text,
+                   original_text, file_path, created_at, updated_at, status, importance, error_message
+            FROM inbox_items
+            WHERE id = ?1
+            "#,
+        )?;
+        stmt.query_row(params![item_id], row_to_item)
+            .map_err(|error| match error {
+                rusqlite::Error::QueryReturnedNoRows => AppError::InvalidRequest(
+                    "Item disappeared during enrichment".to_string(),
+                ),
+                other => AppError::from(other),
+            })?
+    };
+
+    tx.execute("DELETE FROM inbox_items_fts WHERE id = ?1", params![item_id])?;
+    tx.execute(
+        "INSERT INTO inbox_items_fts (id, title, summary, extracted_text, original_text) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            item.id.as_str(),
+            item.title.as_str(),
+            item.summary.as_str(),
+            item.extracted_text.as_str(),
+            item.original_text.as_str()
+        ],
+    )?;
+
+    for tag in &enrichment.tags {
+        let tag_id = format!("tag-{}", tag);
+        tx.execute(
+            "INSERT OR IGNORE INTO tags (id, name, color) VALUES (?1, ?2, ?3)",
+            params![tag_id.as_str(), tag.as_str(), "#2563eb"],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO inbox_item_tags (item_id, tag_id) VALUES (?1, ?2)",
+            params![item_id, tag_id.as_str()],
+        )?;
+    }
+
+    for todo in &enrichment.todos {
+        let todo_id = Uuid::new_v4().to_string();
+        let created_at = Utc::now().to_rfc3339();
+        tx.execute(
+            "INSERT INTO todos (id, item_id, text, completed, due_at, created_at) VALUES (?1, ?2, ?3, 0, ?4, ?5)",
+            params![
+                todo_id.as_str(),
+                item_id,
+                todo.text.as_str(),
+                todo.due_at.as_deref(),
+                created_at.as_str()
+            ],
+        )?;
+    }
+
+    for reminder in &enrichment.reminders {
+        let reminder_id = Uuid::new_v4().to_string();
+        tx.execute(
+            "INSERT INTO reminders (id, item_id, text, remind_at, status) VALUES (?1, ?2, ?3, ?4, 'scheduled')",
+            params![
+                reminder_id.as_str(),
+                item_id,
+                reminder.text.as_str(),
+                reminder.remind_at.as_deref()
+            ],
+        )?;
+    }
+
+    tx.commit()?;
+    Ok(())
 }
 
 pub fn list_items(conn: &Connection) -> AppResult<Vec<InboxItem>> {

@@ -2,6 +2,7 @@ mod commands;
 mod db;
 mod errors;
 mod models;
+mod processor;
 
 use commands::AppState;
 use std::sync::Mutex;
