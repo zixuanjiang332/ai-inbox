@@ -32,16 +32,22 @@ pub fn process_item_in_state(state: &AppState, item_id: String) -> AppResult<Inb
         crate::errors::AppError::InvalidRequest("Database connection is unavailable".to_string())
     })?;
     db::mark_item_processing(&conn, &item_id)?;
-    let item = db::get_item(&conn, &item_id)?;
-    let enrichment = processor::enrich_with_local_rules(&item.extracted_text);
 
-    if let Err(error) = db::apply_enrichment(&conn, &item_id, &enrichment) {
-        let message = error.user_message().to_string();
-        let _ = db::mark_item_failed(&conn, &item_id, &message);
-        return Err(error);
+    let result = (|| {
+        let item = db::get_item(&conn, &item_id)?;
+        let enrichment = processor::enrich_with_local_rules(&item.extracted_text);
+        db::apply_enrichment(&conn, &item_id, &enrichment)?;
+        db::get_item(&conn, &item_id)
+    })();
+
+    match result {
+        Ok(item) => Ok(item),
+        Err(error) => {
+            let message = error.user_message().to_string();
+            let _ = db::mark_item_failed(&conn, &item_id, &message);
+            Err(error)
+        }
     }
-
-    db::get_item(&conn, &item_id)
 }
 
 #[tauri::command]
