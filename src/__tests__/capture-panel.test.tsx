@@ -78,7 +78,10 @@ describe("CapturePanel", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Save clipboard" }));
 
-    expect(onCaptureText).toHaveBeenCalledWith("copied reminder");
+    expect(onCaptureText).toHaveBeenCalledWith("copied reminder", {
+      sourceType: "clipboard",
+      sourceLabel: "Clipboard",
+    });
   });
 
   it("ignores empty clipboard text", async () => {
@@ -221,9 +224,11 @@ describe("CapturePanel", () => {
     expect(worker.terminate).toHaveBeenCalled();
     expect(onCaptureOcrText).toHaveBeenCalledWith(
       expect.stringContaining("Image: screenshot.png"),
+      { sourceType: "image", sourceLabel: "Image OCR" },
     );
     expect(onCaptureOcrText).toHaveBeenCalledWith(
       expect.stringContaining("请明天提醒我交材料"),
+      { sourceType: "image", sourceLabel: "Image OCR" },
     );
   });
 

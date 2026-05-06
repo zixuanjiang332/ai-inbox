@@ -8,12 +8,18 @@ import TodayView from "./components/TodayView";
 import {
   createFileItem,
   createTextItem,
+  ingestFolderOnce,
   listHydratedItems,
   previewNotification,
   processHydratedItem,
 } from "./lib/api";
 import { fixtureItems } from "./lib/fixtures";
-import type { InboxItem, ReminderPreset } from "./lib/types";
+import type {
+  CreateTextItemRequest,
+  FolderIngestResult,
+  InboxItem,
+  ReminderPreset,
+} from "./lib/types";
 
 const reminderPresetLabels: Record<ReminderPreset, string> = {
   "thirty-minutes": "Remind in 30 minutes",
@@ -70,14 +76,20 @@ export default function App() {
       });
   }, []);
 
-  async function handleCaptureText(text: string) {
+  async function handleCaptureText(
+    text: string,
+    source: Omit<CreateTextItemRequest, "text"> = {
+      sourceType: "manual_text",
+      sourceLabel: "Manual",
+    },
+  ) {
     setBusy(true);
     setError(null);
     try {
       const item = await createTextItem({
         text,
-        sourceType: "manual_text",
-        sourceLabel: "Manual",
+        sourceType: source.sourceType,
+        sourceLabel: source.sourceLabel,
       });
       setItems((current) => [item, ...current]);
       return true;
@@ -133,6 +145,18 @@ export default function App() {
     }
   }
 
+  async function handleScanWatchFolder(path: string): Promise<FolderIngestResult> {
+    const result = await ingestFolderOnce(path);
+    if (result.items.length > 0) {
+      setItems((current) => {
+        const existingIds = new Set(current.map((item) => item.id));
+        const newItems = result.items.filter((item) => !existingIds.has(item.id));
+        return newItems.length > 0 ? [...newItems, ...current] : current;
+      });
+    }
+    return result;
+  }
+
   const subtitles: Record<string, string> = {
     Inbox: "Capture screenshots, clipboard text, files, and reminders.",
     Today: "Open todos, scheduled reminders, and high-importance cards.",
@@ -180,7 +204,7 @@ export default function App() {
         {activeView === "Search" && (
           <SearchView items={items} onPreviewReminder={handlePreviewReminder} />
         )}
-        {activeView === "Settings" && <SettingsView />}
+        {activeView === "Settings" && <SettingsView onScanWatchFolder={handleScanWatchFolder} />}
       </section>
     </main>
   );

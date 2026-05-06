@@ -3,11 +3,20 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { createWorker } from "tesseract.js";
 import { createOcrCaptureText } from "../lib/ocr";
+import type { CreateTextItemRequest } from "../lib/types";
+
+type CaptureTextSource = Omit<CreateTextItemRequest, "text">;
 
 interface CapturePanelProps {
   busy: boolean;
-  onCaptureText: (text: string) => Promise<boolean> | boolean | void;
-  onCaptureOcrText?: (text: string) => Promise<boolean> | boolean | void;
+  onCaptureText: (
+    text: string,
+    source?: CaptureTextSource,
+  ) => Promise<boolean> | boolean | void;
+  onCaptureOcrText?: (
+    text: string,
+    source?: CaptureTextSource,
+  ) => Promise<boolean> | boolean | void;
   onImportFiles?: (paths: string[]) => Promise<void> | void;
   onCaptureError?: (message: string) => void;
 }
@@ -97,7 +106,7 @@ export default function CapturePanel({
       if (!value) {
         return;
       }
-      await onCaptureText(value);
+      await onCaptureText(value, { sourceType: "clipboard", sourceLabel: "Clipboard" });
     } catch {
       onCaptureError?.("Could not read clipboard.");
     }
@@ -139,7 +148,7 @@ export default function CapturePanel({
       worker = await createWorker(OCR_LANGUAGES, undefined, OCR_WORKER_OPTIONS);
       const result = await worker.recognize(image);
       const captureText = createOcrCaptureText(selected, result.data.text);
-      await onCaptureOcrText(captureText);
+      await onCaptureOcrText(captureText, { sourceType: "image", sourceLabel: "Image OCR" });
     } catch {
       onCaptureError?.("Could not read image text.");
     } finally {

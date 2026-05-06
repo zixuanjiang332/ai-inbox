@@ -12,7 +12,7 @@ A local-first Windows app that turns screenshots, clipboard text, files, and rem
 - Generate summaries, tags, todos, and reminder suggestions.
 - Search everything locally.
 - Press `Ctrl+Shift+Space` to bring AI Inbox back from the tray.
-- Configure OpenAI-compatible API or Ollama provider settings for later AI execution.
+- Preview OpenAI-compatible API and Ollama provider controls while local-only processing remains the default.
 - Keeps your data on your Windows PC by default.
 
 ## Current MVP Scope
@@ -25,7 +25,7 @@ A local-first Windows app that turns screenshots, clipboard text, files, and rem
 - Image OCR import.
 - Watched-folder settings.
 - Local rule enrichment.
-- OpenAI-compatible and Ollama provider settings.
+- Preview OpenAI-compatible and Ollama provider controls.
 
 ## Not In The First Release
 

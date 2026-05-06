@@ -8,9 +8,11 @@ import type { InboxItem } from "../lib/types";
 vi.mock("../lib/api", () => ({
   createFileItem: vi.fn(),
   createTextItem: vi.fn(),
+  ingestFolderOnce: vi.fn(),
   listHydratedItems: vi.fn(),
   previewNotification: vi.fn(),
   processHydratedItem: vi.fn(),
+  validateWatchFolder: vi.fn(),
 }));
 
 const failedItem: InboxItem = {

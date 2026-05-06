@@ -1,6 +1,7 @@
 import { FolderPlus, FolderSearch } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { ingestFolderOnce, validateWatchFolder } from "../lib/api";
+import type { FolderIngestResult } from "../lib/types";
 
 const aiModes = [
   { label: "Basic", value: "basic" },
@@ -14,11 +15,15 @@ type WatchFolderStatus = {
   message: string;
 };
 
+interface SettingsViewProps {
+  onScanWatchFolder?: (path: string) => Promise<FolderIngestResult>;
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export default function SettingsView() {
+export default function SettingsView({ onScanWatchFolder = ingestFolderOnce }: SettingsViewProps) {
   const [aiMode, setAiMode] = useState<AiMode>("basic");
   const [localOnly, setLocalOnly] = useState(true);
   const [sendForEnrichment, setSendForEnrichment] = useState(false);
@@ -63,7 +68,7 @@ export default function SettingsView() {
     setWatchFolderStatus({ kind: "info", message: "Scanning folder" });
 
     try {
-      const result = await ingestFolderOnce(watchFolderPath);
+      const result = await onScanWatchFolder(watchFolderPath);
       const itemLabel = result.items.length === 1 ? "item" : "items";
       const failureMessage =
         result.failedCount > 0 ? `, ${result.failedCount} failed` : "";

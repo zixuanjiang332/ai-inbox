@@ -57,7 +57,7 @@ export type ReminderPreset = "thirty-minutes" | "tonight" | "tomorrow-morning";
 
 export interface CreateTextItemRequest {
   text: string;
-  sourceType: "manual_text" | "clipboard" | "notification_text";
+  sourceType: "manual_text" | "clipboard" | "image" | "notification_text";
   sourceLabel?: string;
 }
 

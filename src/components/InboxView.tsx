@@ -1,12 +1,17 @@
-import type { InboxItem, ReminderPreset } from "../lib/types";
+import type { CreateTextItemRequest, InboxItem, ReminderPreset } from "../lib/types";
 import CapturePanel from "./CapturePanel";
 import ItemCard from "./ItemCard";
+
+type CaptureTextSource = Omit<CreateTextItemRequest, "text">;
 
 interface InboxViewProps {
   items: InboxItem[];
   busy: boolean;
-  onCaptureText: (text: string) => Promise<boolean>;
-  onCaptureOcrText?: (text: string) => Promise<boolean> | boolean | void;
+  onCaptureText: (text: string, source?: CaptureTextSource) => Promise<boolean>;
+  onCaptureOcrText?: (
+    text: string,
+    source?: CaptureTextSource,
+  ) => Promise<boolean> | boolean | void;
   onImportFiles?: (paths: string[]) => Promise<void> | void;
   onCaptureError?: (message: string) => void;
   onPreviewReminder?: (item: InboxItem, preset: ReminderPreset) => Promise<void> | void;
