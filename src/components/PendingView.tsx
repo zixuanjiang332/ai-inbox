@@ -1,13 +1,14 @@
 import { useMemo, useState } from "react";
-import type { InboxItem } from "../lib/types";
+import type { InboxItem, ReminderPreset } from "../lib/types";
 import ItemCard from "./ItemCard";
 
 interface PendingViewProps {
   items: InboxItem[];
   onRetry: (itemId: string) => Promise<void>;
+  onPreviewReminder?: (item: InboxItem, preset: ReminderPreset) => Promise<void> | void;
 }
 
-export default function PendingView({ items, onRetry }: PendingViewProps) {
+export default function PendingView({ items, onRetry, onPreviewReminder }: PendingViewProps) {
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const pendingItems = useMemo(
     () => items.filter((item) => item.status === "pending" || item.status === "failed"),
@@ -40,7 +41,7 @@ export default function PendingView({ items, onRetry }: PendingViewProps) {
 
         return (
           <div className="pending-row" key={item.id}>
-            <ItemCard item={item} />
+            <ItemCard item={item} onPreviewReminder={onPreviewReminder} />
             <div className="pending-actions">
               <div className="pending-meta">
                 <strong>{item.status === "failed" ? "Processing failed" : "Awaiting processing"}</strong>

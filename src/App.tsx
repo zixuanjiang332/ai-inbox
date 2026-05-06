@@ -5,9 +5,38 @@ import SearchView from "./components/SearchView";
 import SettingsView from "./components/SettingsView";
 import Sidebar from "./components/Sidebar";
 import TodayView from "./components/TodayView";
-import { createFileItem, createTextItem, listItems, processItem } from "./lib/api";
+import {
+  createFileItem,
+  createTextItem,
+  listItems,
+  previewNotification,
+  processItem,
+} from "./lib/api";
 import { fixtureItems } from "./lib/fixtures";
-import type { InboxItem } from "./lib/types";
+import type { InboxItem, ReminderPreset } from "./lib/types";
+
+const reminderPresetLabels: Record<ReminderPreset, string> = {
+  "thirty-minutes": "Remind in 30 minutes",
+  tonight: "Tonight",
+  "tomorrow-morning": "Tomorrow morning",
+};
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function conciseNotificationBody(item: InboxItem): string {
+  const text =
+    item.reminders[0]?.text ||
+    item.todos[0]?.text ||
+    item.summary ||
+    item.title ||
+    item.extractedText ||
+    item.originalText ||
+    "Open this item in AI Inbox.";
+  const normalized = text.replace(/\s+/g, " ").trim();
+  return normalized.length > 140 ? `${normalized.slice(0, 137)}...` : normalized;
+}
 
 export function mergeRetryResult(existing: InboxItem, updated: InboxItem): InboxItem {
   return {
@@ -47,7 +76,7 @@ export default function App() {
       setItems((current) => [item, ...current]);
       return true;
     } catch (captureError) {
-      setError(captureError instanceof Error ? captureError.message : String(captureError));
+      setError(errorMessage(captureError));
       return false;
     } finally {
       setBusy(false);
@@ -62,7 +91,19 @@ export default function App() {
         current.map((item) => (item.id === itemId ? mergeRetryResult(item, updated) : item)),
       );
     } catch (retryError) {
-      setError(retryError instanceof Error ? retryError.message : String(retryError));
+      setError(errorMessage(retryError));
+    }
+  }
+
+  async function handlePreviewReminder(item: InboxItem, preset: ReminderPreset) {
+    setError(null);
+    try {
+      await previewNotification(
+        `AI Inbox: ${reminderPresetLabels[preset]}`,
+        conciseNotificationBody(item),
+      );
+    } catch (notificationError) {
+      setError(errorMessage(notificationError));
     }
   }
 
@@ -117,11 +158,22 @@ export default function App() {
             onCaptureOcrText={handleCaptureText}
             onImportFiles={handleImportFiles}
             onCaptureError={setError}
+            onPreviewReminder={handlePreviewReminder}
           />
         )}
-        {activeView === "Today" && <TodayView items={items} />}
-        {activeView === "Pending" && <PendingView items={items} onRetry={handleRetry} />}
-        {activeView === "Search" && <SearchView items={items} />}
+        {activeView === "Today" && (
+          <TodayView items={items} onPreviewReminder={handlePreviewReminder} />
+        )}
+        {activeView === "Pending" && (
+          <PendingView
+            items={items}
+            onRetry={handleRetry}
+            onPreviewReminder={handlePreviewReminder}
+          />
+        )}
+        {activeView === "Search" && (
+          <SearchView items={items} onPreviewReminder={handlePreviewReminder} />
+        )}
         {activeView === "Settings" && <SettingsView />}
       </section>
     </main>

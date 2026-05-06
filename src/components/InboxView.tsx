@@ -1,4 +1,4 @@
-import type { InboxItem } from "../lib/types";
+import type { InboxItem, ReminderPreset } from "../lib/types";
 import CapturePanel from "./CapturePanel";
 import ItemCard from "./ItemCard";
 
@@ -9,6 +9,7 @@ interface InboxViewProps {
   onCaptureOcrText?: (text: string) => Promise<boolean> | boolean | void;
   onImportFiles?: (paths: string[]) => Promise<void> | void;
   onCaptureError?: (message: string) => void;
+  onPreviewReminder?: (item: InboxItem, preset: ReminderPreset) => Promise<void> | void;
 }
 
 export default function InboxView({
@@ -18,6 +19,7 @@ export default function InboxView({
   onCaptureOcrText,
   onImportFiles,
   onCaptureError,
+  onPreviewReminder,
 }: InboxViewProps) {
   return (
     <div className="view-stack">
@@ -30,7 +32,7 @@ export default function InboxView({
       />
       <div className="card-list">
         {items.map((item) => (
-          <ItemCard item={item} key={item.id} />
+          <ItemCard item={item} key={item.id} onPreviewReminder={onPreviewReminder} />
         ))}
       </div>
     </div>

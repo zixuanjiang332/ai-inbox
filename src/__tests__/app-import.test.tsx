@@ -14,6 +14,7 @@ vi.mock("../lib/api", () => ({
   createFileItem: vi.fn(),
   createTextItem: vi.fn(),
   listItems: vi.fn(),
+  previewNotification: vi.fn(),
   processItem: vi.fn(),
 }));
 

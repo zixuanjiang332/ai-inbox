@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import type { InboxItem } from "../lib/types";
+import type { InboxItem, ReminderPreset } from "../lib/types";
 import ItemCard from "./ItemCard";
 
 interface SearchViewProps {
   items: InboxItem[];
+  onPreviewReminder?: (item: InboxItem, preset: ReminderPreset) => Promise<void> | void;
 }
 
 function searchableText(item: InboxItem): string {
@@ -22,7 +23,7 @@ function searchableText(item: InboxItem): string {
     .toLowerCase();
 }
 
-export default function SearchView({ items }: SearchViewProps) {
+export default function SearchView({ items, onPreviewReminder }: SearchViewProps) {
   const [query, setQuery] = useState("");
   const filteredItems = useMemo(() => {
     const value = query.trim().toLowerCase();
@@ -50,7 +51,7 @@ export default function SearchView({ items }: SearchViewProps) {
       {filteredItems.length > 0 ? (
         <div className="card-list">
           {filteredItems.map((item) => (
-            <ItemCard item={item} key={item.id} />
+            <ItemCard item={item} key={item.id} onPreviewReminder={onPreviewReminder} />
           ))}
         </div>
       ) : (

@@ -7,6 +7,7 @@ use std::io::{Error, ErrorKind};
 use std::path::Path;
 use std::sync::Mutex;
 use tauri::State;
+use tauri_plugin_notification::NotificationExt;
 
 pub struct AppState {
     pub conn: Mutex<Connection>,
@@ -111,6 +112,20 @@ pub fn process_item(state: State<'_, AppState>, item_id: String) -> Result<Inbox
 #[tauri::command]
 pub fn validate_watch_folder(path: String) -> Result<String, String> {
     crate::watchers::normalize_watch_path(&path).map(|path| path.display().to_string())
+}
+
+#[tauri::command]
+pub fn preview_notification(
+    app: tauri::AppHandle,
+    title: String,
+    body: String,
+) -> Result<(), String> {
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

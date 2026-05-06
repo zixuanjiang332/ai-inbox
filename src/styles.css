@@ -243,6 +243,31 @@ select {
   color: #667085;
 }
 
+.reminder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.reminder-actions button {
+  border: 1px solid #cfd6df;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1f2937;
+  cursor: pointer;
+  padding: 8px 10px;
+}
+
+.reminder-actions button:hover:not(:disabled) {
+  background: #f3f4f6;
+}
+
+.reminder-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 .error-banner {
   border: 1px solid #fecaca;
   border-radius: 8px;
@@ -324,6 +349,7 @@ select {
 .settings-section select:focus,
 .segmented-control label:has(input:focus-visible),
 .pending-actions button:focus-visible,
+.reminder-actions button:focus-visible,
 .capture-panel textarea:focus {
   border-color: #2563eb;
   outline: 3px solid #dbeafe;

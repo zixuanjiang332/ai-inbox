@@ -53,6 +53,8 @@ export interface Reminder {
   status: "scheduled" | "sent" | "cancelled";
 }
 
+export type ReminderPreset = "thirty-minutes" | "tonight" | "tomorrow-morning";
+
 export interface CreateTextItemRequest {
   text: string;
   sourceType: "manual_text" | "clipboard" | "notification_text";

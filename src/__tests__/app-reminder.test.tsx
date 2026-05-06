@@ -1,0 +1,36 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import App from "../App";
+import { fixtureItems } from "../lib/fixtures";
+import { listItems, previewNotification } from "../lib/api";
+
+vi.mock("../lib/api", () => ({
+  createFileItem: vi.fn(),
+  createTextItem: vi.fn(),
+  listItems: vi.fn(),
+  previewNotification: vi.fn(),
+  processItem: vi.fn(),
+}));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("App reminder previews", () => {
+  it("routes notification preview errors to the app error banner", async () => {
+    vi.mocked(listItems).mockResolvedValue(fixtureItems);
+    vi.mocked(previewNotification).mockRejectedValue(new Error("notifications unavailable"));
+
+    render(<App />);
+
+    await waitFor(() => expect(listItems).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole("button", { name: "Tomorrow morning" }));
+
+    expect(previewNotification).toHaveBeenCalledWith(
+      "AI Inbox: Tomorrow morning",
+      "回复验证码问题处理进展",
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("notifications unavailable");
+  });
+});

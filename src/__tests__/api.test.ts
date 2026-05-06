@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { createFileItem, validateWatchFolder } from "../lib/api";
+import { createFileItem, previewNotification, validateWatchFolder } from "../lib/api";
 import type { BackendInboxItem } from "../lib/types";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -53,6 +53,19 @@ describe("validateWatchFolder", () => {
 
     expect(invoke).toHaveBeenCalledWith("validate_watch_folder", {
       path: " C:/Users/PC/Inbox ",
+    });
+  });
+});
+
+describe("previewNotification", () => {
+  it("invokes the backend notification preview command", async () => {
+    vi.mocked(invoke).mockResolvedValue(undefined);
+
+    await previewNotification("AI Inbox: Tonight", "Reply to the customer");
+
+    expect(invoke).toHaveBeenCalledWith("preview_notification", {
+      title: "AI Inbox: Tonight",
+      body: "Reply to the customer",
     });
   });
 });

@@ -1,12 +1,13 @@
 import { useMemo } from "react";
-import type { InboxItem } from "../lib/types";
+import type { InboxItem, ReminderPreset } from "../lib/types";
 import ItemCard from "./ItemCard";
 
 interface TodayViewProps {
   items: InboxItem[];
+  onPreviewReminder?: (item: InboxItem, preset: ReminderPreset) => Promise<void> | void;
 }
 
-export default function TodayView({ items }: TodayViewProps) {
+export default function TodayView({ items, onPreviewReminder }: TodayViewProps) {
   const openTodos = useMemo(
     () => items.flatMap((item) => item.todos.filter((todo) => !todo.completed)),
     [items],
@@ -53,7 +54,7 @@ export default function TodayView({ items }: TodayViewProps) {
       {focusItems.length > 0 ? (
         <div className="card-list">
           {focusItems.map((item) => (
-            <ItemCard item={item} key={item.id} />
+            <ItemCard item={item} key={item.id} onPreviewReminder={onPreviewReminder} />
           ))}
         </div>
       ) : (

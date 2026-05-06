@@ -1,12 +1,19 @@
-import type { InboxItem } from "../lib/types";
+import type { InboxItem, ReminderPreset } from "../lib/types";
 import { formatDueLabel } from "../lib/date";
 import StatusPill from "./StatusPill";
 
+const reminderPresets: Array<{ label: string; preset: ReminderPreset }> = [
+  { label: "Remind in 30 minutes", preset: "thirty-minutes" },
+  { label: "Tonight", preset: "tonight" },
+  { label: "Tomorrow morning", preset: "tomorrow-morning" },
+];
+
 interface ItemCardProps {
   item: InboxItem;
+  onPreviewReminder?: (item: InboxItem, preset: ReminderPreset) => Promise<void> | void;
 }
 
-export default function ItemCard({ item }: ItemCardProps) {
+export default function ItemCard({ item, onPreviewReminder }: ItemCardProps) {
   return (
     <article className="item-card">
       <div className="item-card-header">
@@ -32,6 +39,20 @@ export default function ItemCard({ item }: ItemCardProps) {
               <span>{todo.text}</span>
               <small>{formatDueLabel(todo.dueAt)}</small>
             </label>
+          ))}
+        </div>
+      )}
+      {item.reminders.length > 0 && (
+        <div className="reminder-actions" aria-label="Reminder previews">
+          {reminderPresets.map((action) => (
+            <button
+              type="button"
+              disabled={!onPreviewReminder}
+              key={action.preset}
+              onClick={() => onPreviewReminder?.(item, action.preset)}
+            >
+              {action.label}
+            </button>
           ))}
         </div>
       )}

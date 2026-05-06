@@ -47,6 +47,10 @@ export async function validateWatchFolder(path: string): Promise<string> {
   return invoke<string>("validate_watch_folder", { path });
 }
 
+export async function previewNotification(title: string, body: string): Promise<void> {
+  await invoke("preview_notification", { title, body });
+}
+
 export async function listItems(): Promise<InboxItem[]> {
   const items = await invoke<BackendInboxItem[]>("list_items");
   return items.map(fromBackendItem);

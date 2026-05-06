@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import ItemCard from "../components/ItemCard";
 import { fixtureItems } from "../lib/fixtures";
 
@@ -11,5 +12,22 @@ describe("ItemCard", () => {
     expect(screen.getByText(/需要检查短信通道/)).toBeInTheDocument();
     expect(screen.getByText("processed")).toBeInTheDocument();
     expect(screen.getByText("工作")).toBeInTheDocument();
+  });
+
+  it("disables reminder presets until a preview handler is provided", () => {
+    render(<ItemCard item={fixtureItems[0]} />);
+
+    expect(screen.getByRole("button", { name: "Remind in 30 minutes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Tonight" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Tomorrow morning" })).toBeDisabled();
+  });
+
+  it("passes reminder preset selections to the preview handler", async () => {
+    const onPreviewReminder = vi.fn();
+    render(<ItemCard item={fixtureItems[0]} onPreviewReminder={onPreviewReminder} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Tonight" }));
+
+    expect(onPreviewReminder).toHaveBeenCalledWith(fixtureItems[0], "tonight");
   });
 });
