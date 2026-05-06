@@ -11,6 +11,7 @@ A local-first Windows app that turns screenshots, clipboard text, files, and rem
 - Extract text from images with OCR.
 - Generate summaries, tags, todos, and reminder suggestions.
 - Search everything locally.
+- Press `Ctrl+Shift+Space` to bring AI Inbox back from the tray.
 - Configure OpenAI-compatible API or Ollama provider settings for later AI execution.
 - Keeps your data on your Windows PC by default.
 
