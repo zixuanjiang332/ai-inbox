@@ -1,6 +1,7 @@
 use crate::db;
 use crate::errors::AppResult;
 use crate::models::{CreateTextItem, InboxItem};
+use crate::processor;
 use rusqlite::Connection;
 use std::sync::Mutex;
 use tauri::State;
@@ -26,6 +27,23 @@ pub fn list_items_in_state(state: &AppState) -> AppResult<Vec<InboxItem>> {
     db::list_items(&conn)
 }
 
+pub fn process_item_in_state(state: &AppState, item_id: String) -> AppResult<InboxItem> {
+    let conn = state.conn.lock().map_err(|_| {
+        crate::errors::AppError::InvalidRequest("Database connection is unavailable".to_string())
+    })?;
+    db::mark_item_processing(&conn, &item_id)?;
+    let item = db::get_item(&conn, &item_id)?;
+    let enrichment = processor::enrich_with_local_rules(&item.extracted_text);
+
+    if let Err(error) = db::apply_enrichment(&conn, &item_id, &enrichment) {
+        let message = error.user_message().to_string();
+        let _ = db::mark_item_failed(&conn, &item_id, &message);
+        return Err(error);
+    }
+
+    db::get_item(&conn, &item_id)
+}
+
 #[tauri::command]
 pub fn create_text_item(
     state: State<'_, AppState>,
@@ -37,6 +55,11 @@ pub fn create_text_item(
 #[tauri::command]
 pub fn list_items(state: State<'_, AppState>) -> Result<Vec<InboxItem>, String> {
     list_items_in_state(&state).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn process_item(state: State<'_, AppState>, item_id: String) -> Result<InboxItem, String> {
+    process_item_in_state(&state, item_id).map_err(|error| error.user_message().to_string())
 }
 
 #[cfg(test)]
@@ -71,5 +94,29 @@ mod tests {
         let items = list_items_in_state(&state).unwrap();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].id, item.id);
+    }
+
+    #[test]
+    fn processing_marks_item_as_processed() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate(&conn).unwrap();
+        let state = AppState {
+            conn: Mutex::new(conn),
+        };
+
+        let item = create_text_item_in_state(
+            &state,
+            CreateTextItem {
+                text: "今晚提醒我提交周报，很重要".to_string(),
+                source_type: SourceType::ManualText,
+                source_label: None,
+            },
+        )
+        .unwrap();
+
+        process_item_in_state(&state, item.id.clone()).unwrap();
+        let items = list_items_in_state(&state).unwrap();
+        assert_eq!(items[0].status, "processed");
+        assert!(items[0].summary.contains("周报"));
     }
 }

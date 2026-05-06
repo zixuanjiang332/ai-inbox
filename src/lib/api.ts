@@ -42,3 +42,8 @@ export async function listItems(): Promise<InboxItem[]> {
   const items = await invoke<BackendInboxItem[]>("list_items");
   return items.map(fromBackendItem);
 }
+
+export async function processItem(itemId: string): Promise<InboxItem> {
+  const item = await invoke<BackendInboxItem>("process_item", { itemId });
+  return fromBackendItem(item);
+}

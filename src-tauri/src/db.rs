@@ -245,6 +245,50 @@ pub fn apply_enrichment(
     Ok(())
 }
 
+pub fn get_item(conn: &Connection, item_id: &str) -> AppResult<InboxItem> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT id, source_type, source_label, title, summary, extracted_text,
+               original_text, file_path, created_at, updated_at, status, importance, error_message
+        FROM inbox_items
+        WHERE id = ?1
+        "#,
+    )?;
+    stmt.query_row(params![item_id], row_to_item)
+        .map_err(|error| match error {
+            rusqlite::Error::QueryReturnedNoRows => {
+                AppError::InvalidRequest("Inbox item was not found".to_string())
+            }
+            other => AppError::from(other),
+        })
+}
+
+pub fn mark_item_failed(conn: &Connection, item_id: &str, message: &str) -> AppResult<()> {
+    let updated = conn.execute(
+        "UPDATE inbox_items SET status = 'failed', error_message = ?1, updated_at = ?2 WHERE id = ?3",
+        params![message, Utc::now().to_rfc3339(), item_id],
+    )?;
+    if updated == 0 {
+        return Err(AppError::InvalidRequest(
+            "Inbox item was not found".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn mark_item_processing(conn: &Connection, item_id: &str) -> AppResult<()> {
+    let updated = conn.execute(
+        "UPDATE inbox_items SET status = 'processing', updated_at = ?1, error_message = NULL WHERE id = ?2",
+        params![Utc::now().to_rfc3339(), item_id],
+    )?;
+    if updated == 0 {
+        return Err(AppError::InvalidRequest(
+            "Inbox item was not found".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 pub fn list_items(conn: &Connection) -> AppResult<Vec<InboxItem>> {
     let mut stmt = conn.prepare(
         r#"

@@ -29,7 +29,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::create_text_item,
-            commands::list_items
+            commands::list_items,
+            commands::process_item
         ])
         .run(tauri::generate_context!())
         .expect("failed to run AI Inbox");
