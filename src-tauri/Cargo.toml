@@ -3,6 +3,8 @@ name = "local-ai-inbox"
 version = "0.1.0"
 description = "Local-first AI inbox for screenshots, clipboard text, files, and reminders."
 authors = ["AI Inbox Contributors"]
+license = "MIT"
+repository = "https://github.com/zixuanjiang332/ai-inbox"
 edition = "2021"
 
 [lib]

@@ -2,6 +2,11 @@
   "name": "local-ai-inbox",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zixuanjiang332/ai-inbox.git"
+  },
   "type": "module",
   "scripts": {
     "prepare:ocr": "node scripts/prepare-ocr-assets.mjs",
