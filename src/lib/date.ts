@@ -1,10 +1,15 @@
-export function isTodayIso(iso: string, now = new Date()): boolean {
-  const value = new Date(iso);
-  return (
-    value.getFullYear() === now.getFullYear() &&
-    value.getMonth() === now.getMonth() &&
-    value.getDate() === now.getDate()
-  );
+export function isTodayIso(iso: string, today: string | Date = new Date()): boolean {
+  return calendarDatePart(iso) === calendarDatePart(today);
+}
+
+function calendarDatePart(value: string | Date): string {
+  if (typeof value === "string") {
+    const match = value.match(/^\d{4}-\d{2}-\d{2}/);
+    if (match) return match[0];
+    return new Date(value).toISOString().slice(0, 10);
+  }
+
+  return value.toISOString().slice(0, 10);
 }
 
 export function formatDueLabel(iso: string | null): string {

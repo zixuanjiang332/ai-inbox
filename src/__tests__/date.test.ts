@@ -3,7 +3,7 @@ import { formatDueLabel, isTodayIso } from "../lib/date";
 
 describe("date helpers", () => {
   it("detects an ISO timestamp on the same local day", () => {
-    const now = new Date("2026-05-06T09:00:00+08:00");
+    const now = "2026-05-06T09:00:00+08:00";
     expect(isTodayIso("2026-05-06T18:30:00+08:00", now)).toBe(true);
     expect(isTodayIso("2026-05-07T00:30:00+08:00", now)).toBe(false);
   });
