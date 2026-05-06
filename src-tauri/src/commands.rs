@@ -81,44 +81,68 @@ fn file_import_io_error_message(error: &Error) -> String {
 }
 
 pub fn process_item_in_state(state: &AppState, item_id: String) -> AppResult<InboxItem> {
-    let conn = state.conn.lock().map_err(|_| {
-        crate::errors::AppError::InvalidRequest("Database connection is unavailable".to_string())
-    })?;
-    process_item_with_conn(&conn, &item_id)
+    let item = mark_processing_and_get_item(state, &item_id)?;
+    let enrichment = enrich_extracted_text(&item.extracted_text);
+    apply_enrichment_and_get_item(state, &item_id, &enrichment)
 }
 
 pub fn process_hydrated_item_in_state(
     state: &AppState,
     item_id: String,
 ) -> AppResult<HydratedInboxItem> {
-    let conn = state.conn.lock().map_err(|_| {
-        crate::errors::AppError::InvalidRequest("Database connection is unavailable".to_string())
-    })?;
-    process_item_with_conn(&conn, &item_id)?;
+    process_item_in_state(state, item_id.clone())?;
+    let conn = lock_conn(state)?;
     db::get_hydrated_item(&conn, &item_id)
 }
 
-fn process_item_with_conn(conn: &Connection, item_id: &str) -> AppResult<InboxItem> {
-    db::mark_item_processing(conn, item_id)?;
-
+fn mark_processing_and_get_item(state: &AppState, item_id: &str) -> AppResult<InboxItem> {
     let result = (|| {
-        let item = db::get_item(conn, item_id)?;
-        let config = crate::providers::default_provider_config();
-        let enrichment =
-            crate::providers::enrich_with_provider_blocking(&config, &item.extracted_text, None)
-                .unwrap_or_else(|_| processor::enrich_with_local_rules(&item.extracted_text));
-        db::apply_enrichment(conn, item_id, &enrichment)?;
-        db::get_item(conn, item_id)
+        let conn = lock_conn(state)?;
+        db::mark_item_processing(&conn, item_id)?;
+        db::get_item(&conn, item_id)
     })();
 
-    match result {
-        Ok(item) => Ok(item),
-        Err(error) => {
-            let message = error.user_message().to_string();
-            let _ = db::mark_item_failed(conn, item_id, &message);
-            Err(error)
-        }
+    if let Err(error) = &result {
+        mark_item_failed_best_effort(state, item_id, error.user_message());
     }
+
+    result
+}
+
+fn enrich_extracted_text(text: &str) -> crate::models::Enrichment {
+    let config = crate::providers::default_provider_config();
+    crate::providers::enrich_with_provider_blocking(&config, text, None)
+        .unwrap_or_else(|_| processor::enrich_with_local_rules(text))
+}
+
+fn apply_enrichment_and_get_item(
+    state: &AppState,
+    item_id: &str,
+    enrichment: &crate::models::Enrichment,
+) -> AppResult<InboxItem> {
+    let result = (|| {
+        let conn = lock_conn(state)?;
+        db::apply_enrichment(&conn, item_id, enrichment)?;
+        db::get_item(&conn, item_id)
+    })();
+
+    if let Err(error) = &result {
+        mark_item_failed_best_effort(state, item_id, error.user_message());
+    }
+
+    result
+}
+
+fn mark_item_failed_best_effort(state: &AppState, item_id: &str, message: &str) {
+    if let Ok(conn) = lock_conn(state) {
+        let _ = db::mark_item_failed(&conn, item_id, message);
+    }
+}
+
+fn lock_conn(state: &AppState) -> AppResult<std::sync::MutexGuard<'_, Connection>> {
+    state.conn.lock().map_err(|_| {
+        crate::errors::AppError::InvalidRequest("Database connection is unavailable".to_string())
+    })
 }
 
 #[tauri::command]
@@ -241,6 +265,14 @@ mod tests {
         let items = list_items_in_state(&state).unwrap();
         assert_eq!(items[0].status, "processed");
         assert!(items[0].summary.contains("周报"));
+    }
+
+    #[test]
+    fn enrichment_helper_uses_default_local_provider_without_db() {
+        let enrichment = enrich_extracted_text("今晚提醒我提交周报");
+
+        assert!(enrichment.summary.contains("周报"));
+        assert!(enrichment.tags.contains(&"工作".to_string()));
     }
 
     #[test]

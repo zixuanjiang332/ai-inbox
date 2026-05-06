@@ -1,5 +1,8 @@
 use crate::models::{Enrichment, ProviderConfig, ProviderMode};
 use crate::processor;
+use std::time::Duration;
+
+const PROVIDER_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub fn default_provider_config() -> ProviderConfig {
     ProviderConfig {
@@ -31,7 +34,12 @@ pub fn enrich_with_provider_blocking(
     let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
     let prompt = build_enrichment_prompt(text);
 
-    let response: serde_json::Value = reqwest::blocking::Client::new()
+    let client = reqwest::blocking::Client::builder()
+        .timeout(PROVIDER_REQUEST_TIMEOUT)
+        .build()
+        .map_err(|error| error.to_string())?;
+
+    let response: serde_json::Value = client
         .post(url)
         .bearer_auth(key)
         .json(&serde_json::json!({
