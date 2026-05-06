@@ -5,6 +5,7 @@ mod files;
 mod models;
 mod processor;
 mod providers;
+mod watchers;
 
 use commands::AppState;
 use std::sync::Mutex;
@@ -33,7 +34,8 @@ pub fn run() {
             commands::create_text_item,
             commands::create_file_item,
             commands::list_items,
-            commands::process_item
+            commands::process_item,
+            commands::validate_watch_folder
         ])
         .run(tauri::generate_context!())
         .expect("failed to run AI Inbox");

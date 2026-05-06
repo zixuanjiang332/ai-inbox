@@ -108,6 +108,11 @@ pub fn process_item(state: State<'_, AppState>, item_id: String) -> Result<Inbox
     process_item_in_state(&state, item_id).map_err(|error| error.user_message().to_string())
 }
 
+#[tauri::command]
+pub fn validate_watch_folder(path: String) -> Result<String, String> {
+    crate::watchers::normalize_watch_path(&path).map(|path| path.display().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

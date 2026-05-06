@@ -1,11 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { createFileItem } from "../lib/api";
+import { createFileItem, validateWatchFolder } from "../lib/api";
 import type { BackendInboxItem } from "../lib/types";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
 }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
 describe("createFileItem", () => {
   it("invokes the backend file capture command and maps the item", async () => {
@@ -37,6 +41,18 @@ describe("createFileItem", () => {
       tags: [],
       todos: [],
       reminders: [],
+    });
+  });
+});
+
+describe("validateWatchFolder", () => {
+  it("invokes the backend watched folder validation command", async () => {
+    vi.mocked(invoke).mockResolvedValue("C:/Users/PC/Inbox");
+
+    await expect(validateWatchFolder(" C:/Users/PC/Inbox ")).resolves.toBe("C:/Users/PC/Inbox");
+
+    expect(invoke).toHaveBeenCalledWith("validate_watch_folder", {
+      path: " C:/Users/PC/Inbox ",
     });
   });
 });

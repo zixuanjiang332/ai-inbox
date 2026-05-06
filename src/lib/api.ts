@@ -43,6 +43,10 @@ export async function createFileItem(path: string): Promise<InboxItem> {
   return fromBackendItem(item);
 }
 
+export async function validateWatchFolder(path: string): Promise<string> {
+  return invoke<string>("validate_watch_folder", { path });
+}
+
 export async function listItems(): Promise<InboxItem[]> {
   const items = await invoke<BackendInboxItem[]>("list_items");
   return items.map(fromBackendItem);

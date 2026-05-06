@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { FolderPlus } from "lucide-react";
+import { type FormEvent, useState } from "react";
+import { validateWatchFolder } from "../lib/api";
 
 const aiModes = [
   { label: "Basic", value: "basic" },
@@ -7,17 +9,50 @@ const aiModes = [
 ] as const;
 
 type AiMode = (typeof aiModes)[number]["value"];
+type WatchFolderStatus = {
+  kind: "error" | "info" | "success";
+  message: string;
+};
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 export default function SettingsView() {
   const [aiMode, setAiMode] = useState<AiMode>("basic");
   const [localOnly, setLocalOnly] = useState(true);
   const [sendForEnrichment, setSendForEnrichment] = useState(false);
+  const [watchFolderPath, setWatchFolderPath] = useState("");
+  const [watchedFolders, setWatchedFolders] = useState<string[]>([]);
+  const [watchFolderStatus, setWatchFolderStatus] = useState<WatchFolderStatus | null>(null);
+  const [isValidatingWatchFolder, setIsValidatingWatchFolder] = useState(false);
   const activeModeLabel = aiModes.find((mode) => mode.value === aiMode)?.label ?? "Basic";
+  const watchFolderCountLabel =
+    watchedFolders.length === 0 ? "None" : `${watchedFolders.length} added`;
 
   function handleLocalOnlyChange(enabled: boolean) {
     setLocalOnly(enabled);
     if (enabled) {
       setSendForEnrichment(false);
+    }
+  }
+
+  async function handleAddWatchFolder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setIsValidatingWatchFolder(true);
+    setWatchFolderStatus({ kind: "info", message: "Checking folder" });
+
+    try {
+      const normalizedPath = await validateWatchFolder(watchFolderPath);
+      setWatchedFolders((current) =>
+        current.includes(normalizedPath) ? current : [...current, normalizedPath],
+      );
+      setWatchFolderPath("");
+      setWatchFolderStatus({ kind: "success", message: "Folder added" });
+    } catch (error) {
+      setWatchFolderStatus({ kind: "error", message: errorMessage(error) });
+    } finally {
+      setIsValidatingWatchFolder(false);
     }
   }
 
@@ -100,6 +135,67 @@ export default function SettingsView() {
           <input type="checkbox" defaultChecked />
           <span>Keep original captures on this device</span>
         </label>
+      </section>
+
+      <section className="settings-section" aria-labelledby="watched-folders-heading">
+        <div className="settings-section-header">
+          <h2 id="watched-folders-heading">Watched folders</h2>
+          <span>{watchFolderCountLabel}</span>
+        </div>
+        <form
+          onSubmit={handleAddWatchFolder}
+          style={{ alignItems: "end", display: "flex", flexWrap: "wrap", gap: 8 }}
+        >
+          <label style={{ flex: "1 1 220px" }}>
+            Folder path
+            <input
+              type="text"
+              placeholder="C:\\Users\\PC\\Inbox"
+              value={watchFolderPath}
+              onChange={(event) => setWatchFolderPath(event.target.value)}
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={isValidatingWatchFolder}
+            style={{
+              alignItems: "center",
+              background: "#1f2937",
+              border: "1px solid #1f2937",
+              borderRadius: 8,
+              color: "#ffffff",
+              cursor: isValidatingWatchFolder ? "not-allowed" : "pointer",
+              display: "inline-flex",
+              flex: "0 0 auto",
+              gap: 8,
+              justifyContent: "center",
+              minHeight: 42,
+              opacity: isValidatingWatchFolder ? 0.65 : 1,
+              padding: "9px 12px",
+            }}
+          >
+            <FolderPlus aria-hidden="true" focusable="false" size={16} />
+            {isValidatingWatchFolder ? "Checking" : "Add folder"}
+          </button>
+        </form>
+        {watchFolderStatus ? (
+          <p
+            role={watchFolderStatus.kind === "error" ? "alert" : "status"}
+            style={{
+              color: watchFolderStatus.kind === "error" ? "#991b1b" : "#166534",
+              margin: 0,
+            }}
+          >
+            {watchFolderStatus.message}
+          </p>
+        ) : null}
+        {watchedFolders.length > 0 ? (
+          <ul aria-label="Watched folders" style={{ margin: 0, paddingLeft: 20 }}>
+            {watchedFolders.map((folder) => (
+              <li key={folder}>{folder}</li>
+            ))}
+          </ul>
+        ) : null}
       </section>
     </div>
   );
