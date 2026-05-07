@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HelpCard } from "../components/ui";
 import { HELP_CARD_STORAGE_KEY } from "../lib/helpCards";
 import { renderWithI18n } from "../test/renderWithI18n";
@@ -42,5 +42,28 @@ describe("HelpCard", () => {
     rerender(<HelpCard id="inbox-capture" title="Start" body="Body" actions={["Action"]} />);
 
     expect(screen.queryByText("Start")).not.toBeInTheDocument();
+  });
+
+  it("hides in memory when dismissal storage fails", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("storage blocked");
+    });
+
+    try {
+      renderWithI18n(
+        <HelpCard
+          id="inbox-capture"
+          title="Storage resilient"
+          body="Body"
+          actions={["Action"]}
+        />,
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+      expect(screen.queryByText("Storage resilient")).not.toBeInTheDocument();
+    } finally {
+      setItem.mockRestore();
+    }
   });
 });
