@@ -495,12 +495,10 @@ pub fn find_import_by_path_fingerprint(
 }
 
 pub fn insert_watched_folder(conn: &Connection, path: &str) -> AppResult<WatchedFolder> {
-    let path = path.trim();
-    if path.is_empty() {
-        return Err(AppError::InvalidRequest(
-            "Watch folder path cannot be empty".to_string(),
-        ));
-    }
+    let path = crate::watchers::normalize_watch_path(path)
+        .map_err(AppError::InvalidRequest)?
+        .display()
+        .to_string();
 
     let now = Utc::now().to_rfc3339();
     let id = Uuid::new_v4().to_string();
@@ -510,9 +508,9 @@ pub fn insert_watched_folder(conn: &Connection, path: &str) -> AppResult<Watched
             id, path, enabled, created_at, updated_at
         ) VALUES (?1, ?2, 1, ?3, ?3)
         "#,
-        params![id.as_str(), path, now.as_str()],
+        params![id.as_str(), path.as_str(), now.as_str()],
     )?;
-    get_watched_folder_by_path(conn, path)
+    get_watched_folder_by_path(conn, &path)
 }
 
 pub fn list_watched_folders(conn: &Connection) -> AppResult<Vec<WatchedFolder>> {
@@ -1584,6 +1582,22 @@ mod tests {
         update_watched_folder_enabled(&conn, &folder.id, false).unwrap();
         let folders = list_watched_folders(&conn).unwrap();
         assert!(!folders[0].enabled);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn watched_folder_path_variants_reuse_existing_record() {
+        let conn = setup_test_db();
+        let folder = insert_watched_folder(&conn, "C:/Users/PC/Inbox/").unwrap();
+
+        let backslash = insert_watched_folder(&conn, "C:\\Users\\PC\\Inbox").unwrap();
+        let lowercase = insert_watched_folder(&conn, "c:/users/pc/inbox").unwrap();
+        let folders = list_watched_folders(&conn).unwrap();
+
+        assert_eq!(backslash.id, folder.id);
+        assert_eq!(lowercase.id, folder.id);
+        assert_eq!(folders.len(), 1);
+        assert_eq!(folders[0].path, "c:/users/pc/inbox");
     }
 
     #[test]

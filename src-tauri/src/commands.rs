@@ -114,12 +114,20 @@ pub fn scan_watched_folder_in_state(
         db::get_watched_folder(&conn, &folder_id)?
     };
 
+    if !folder.enabled {
+        let message = "Watched folder is disabled.";
+        if let Ok(conn) = lock_conn(state) {
+            let _ = db::record_watched_folder_scan(&conn, &folder.id, 0, 1, 0, Some(message));
+        }
+        return Err(AppError::InvalidRequest(message.to_string()));
+    }
+
     let files = match crate::watchers::scan_folder_once(Path::new(&folder.path)) {
         Ok(files) => files,
         Err(error) => {
             let message = folder_scan_io_error_message(&error);
             if let Ok(conn) = lock_conn(state) {
-                let _ = db::record_watched_folder_scan(&conn, &folder.id, 0, 0, 0, Some(&message));
+                let _ = db::record_watched_folder_scan(&conn, &folder.id, 0, 1, 0, Some(&message));
             }
             return Err(AppError::InvalidRequest(message));
         }
@@ -184,8 +192,31 @@ pub fn scan_all_watched_folders_in_state(
     let folders = list_watched_folders_in_state(state)?;
     let mut results = Vec::new();
     for folder in folders.into_iter().filter(|folder| folder.enabled) {
-        if let Ok(result) = scan_watched_folder_in_state(state, folder.id) {
-            results.push(result);
+        let folder_id = folder.id.clone();
+        match scan_watched_folder_in_state(state, folder_id.clone()) {
+            Ok(result) => results.push(result),
+            Err(error) => {
+                let message = error.user_message().to_string();
+                let folder = match lock_conn(state)
+                    .and_then(|conn| db::get_watched_folder(&conn, &folder_id))
+                {
+                    Ok(folder) => folder,
+                    Err(_) => WatchedFolder {
+                        last_error: Some(message.clone()),
+                        imported_count: 0,
+                        failed_count: 1,
+                        duplicate_count: 0,
+                        ..folder
+                    },
+                };
+                results.push(WatchedFolderScanResult {
+                    folder,
+                    items: Vec::new(),
+                    imported_count: 0,
+                    failed_count: 1,
+                    duplicate_count: 0,
+                });
+            }
         }
     }
     Ok(results)
@@ -1037,6 +1068,88 @@ mod tests {
 
         std::fs::remove_file(first).unwrap();
         std::fs::remove_file(duplicate).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn watched_folder_scan_all_reports_failed_folder_and_preserves_success() {
+        let state = test_state();
+        let base = std::env::temp_dir().join(format!(
+            "ai-inbox-watch-all-command-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let valid_dir = base.join("valid");
+        let missing_dir = base.join("missing");
+        std::fs::create_dir_all(&valid_dir).unwrap();
+        let file = valid_dir.join("message.txt");
+        std::fs::write(&file, "scan all text").unwrap();
+
+        let valid_folder =
+            add_watched_folder_in_state(&state, valid_dir.display().to_string()).unwrap();
+        let missing_folder =
+            add_watched_folder_in_state(&state, missing_dir.display().to_string()).unwrap();
+
+        let results = scan_all_watched_folders_in_state(&state).unwrap();
+
+        assert_eq!(results.len(), 2);
+        let success = results
+            .iter()
+            .find(|result| result.folder.id == valid_folder.id)
+            .unwrap();
+        assert_eq!(success.imported_count, 1);
+        assert_eq!(success.failed_count, 0);
+        assert_eq!(success.items.len(), 1);
+
+        let failure = results
+            .iter()
+            .find(|result| result.folder.id == missing_folder.id)
+            .unwrap();
+        assert_eq!(failure.imported_count, 0);
+        assert_eq!(failure.duplicate_count, 0);
+        assert_eq!(failure.failed_count, 1);
+        assert!(failure.items.is_empty());
+        assert_eq!(
+            failure.folder.last_error.as_deref(),
+            Some("Watch folder path was not found.")
+        );
+
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_dir(valid_dir).unwrap();
+        std::fs::remove_dir(base).unwrap();
+    }
+
+    #[test]
+    fn watched_folder_disabled_direct_scan_returns_error_and_records_last_error() {
+        let state = test_state();
+        let dir = std::env::temp_dir().join(format!(
+            "ai-inbox-watch-disabled-command-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let folder = add_watched_folder_in_state(&state, dir.display().to_string()).unwrap();
+        update_watched_folder_in_state(&state, folder.id.clone(), false).unwrap();
+
+        let error = scan_watched_folder_in_state(&state, folder.id.clone()).unwrap_err();
+        let stored = {
+            let conn = lock_conn(&state).unwrap();
+            db::get_watched_folder(&conn, &folder.id).unwrap()
+        };
+
+        assert_eq!(error.user_message(), "Watched folder is disabled.");
+        assert_eq!(
+            stored.last_error.as_deref(),
+            Some("Watched folder is disabled.")
+        );
+
         std::fs::remove_dir(dir).unwrap();
     }
 
