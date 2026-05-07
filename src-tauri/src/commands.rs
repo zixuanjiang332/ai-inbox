@@ -1,5 +1,5 @@
 use crate::db;
-use crate::errors::AppResult;
+use crate::errors::{AppError, AppResult};
 use crate::models::{
     AppSettings, AssistantActionRequest, AssistantActionResponse, CreateTextItem, DueReminder,
     HydratedInboxItem, ImportMetadata, InboxItem, ProviderTestRequest, ProviderTestResult,
@@ -155,7 +155,13 @@ pub fn ingest_files_once_in_state(state: &AppState, files: Vec<PathBuf>) -> Fold
 pub fn process_item_in_state(state: &AppState, item_id: String) -> AppResult<InboxItem> {
     let (item, settings) = mark_processing_get_item_and_settings(state, &item_id)?;
     let config = crate::provider_runtime::resolve_background_processing_provider(&settings);
-    let enrichment = enrich_extracted_text(&item.extracted_text, &config);
+    let enrichment = match enrich_extracted_text(&item.extracted_text, &config) {
+        Ok(enrichment) => enrichment,
+        Err(error) => {
+            mark_item_failed_best_effort(state, &item_id, error.user_message());
+            return Err(error);
+        }
+    };
     apply_enrichment_and_get_item(state, &item_id, &enrichment)
 }
 
@@ -359,9 +365,13 @@ fn mark_processing_get_item_and_settings(
 fn enrich_extracted_text(
     text: &str,
     config: &crate::models::ProviderConfig,
-) -> crate::models::Enrichment {
+) -> AppResult<crate::models::Enrichment> {
+    if config.local_only || matches!(config.mode, crate::models::ProviderMode::Basic) {
+        return Ok(processor::enrich_with_local_rules(text));
+    }
+
     crate::providers::enrich_with_provider_blocking(config, text, None)
-        .unwrap_or_else(|_| processor::enrich_with_local_rules(text))
+        .map_err(|_| AppError::InvalidRequest("Provider processing failed.".to_string()))
 }
 
 fn apply_enrichment_and_get_item(
@@ -695,7 +705,7 @@ mod tests {
     #[test]
     fn enrichment_helper_uses_default_local_provider_without_db() {
         let config = crate::providers::default_provider_config();
-        let enrichment = enrich_extracted_text("今晚提醒我提交周报", &config);
+        let enrichment = enrich_extracted_text("今晚提醒我提交周报", &config).unwrap();
 
         assert!(enrichment.summary.contains("周报"));
         assert!(enrichment.tags.contains(&"工作".to_string()));
@@ -859,6 +869,39 @@ mod tests {
             .unwrap()
             .iter()
             .all(|item| item.status == "processed"));
+    }
+
+    #[test]
+    fn processing_counts_provider_enrichment_failure_as_failed_item() {
+        let state = test_state();
+        save_settings_in_state(
+            &state,
+            AppSettings {
+                provider_mode: ProviderMode::Ollama,
+                base_url: Some("http://[::1".to_string()),
+                model: Some("llama3.1".to_string()),
+                local_only: false,
+                send_for_enrichment: true,
+            },
+        )
+        .unwrap();
+        let item = create_text_item_in_state(&state, sample_create_text_item("今晚提醒我提交周报"))
+            .unwrap();
+
+        let result = process_all_pending_in_state(&state).unwrap();
+        let items = list_items_in_state(&state).unwrap();
+        let failed_item = items
+            .iter()
+            .find(|candidate| candidate.id == item.id)
+            .unwrap();
+
+        assert_eq!(result.processed_count, 0);
+        assert_eq!(result.failed_count, 1);
+        assert_eq!(failed_item.status, "failed");
+        assert_eq!(
+            failed_item.error_message.as_deref(),
+            Some("Provider processing failed.")
+        );
     }
 
     #[test]
