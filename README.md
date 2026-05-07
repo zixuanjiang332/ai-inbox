@@ -6,21 +6,29 @@ Local-first Windows inbox for screenshots, clipboard text, files, images, and re
 
 ## What It Does
 
-- Capture pasted text, clipboard content, files, and images.
+- Capture pasted text, clipboard content, imported files, watched folders, and images.
 - Extract image text with local OCR.
 - Generate local summaries, tags, todos, reminder suggestions, and searchable cards.
+- Process pending and failed captures automatically, with retry controls when something fails.
+- Edit card title and summary, complete todos, archive finished cards, and delete noise.
+- Use Today to focus on open todos, scheduled reminders, and high-priority cards.
+- Filter search by status, source, importance, todos, and reminders.
+- Use Command Center to clean text, summarize text, search, or summarize today's workload.
 - Keep original captures on your Windows PC by default.
-- Search titles, summaries, tags, todos, reminders, source labels, file paths, and extracted text.
-- Preview OpenAI-compatible and Ollama provider settings while local-only mode stays the default.
+- Save provider settings for OpenAI-compatible and Ollama endpoints while local-only mode stays the default.
 
 ## 它能做什么
 
-- 收集粘贴文本、剪贴板内容、文件和图片。
+- 收集粘贴文本、剪贴板内容、导入文件、监听文件夹和图片。
 - 使用本地 OCR 提取图片文字。
 - 生成本地摘要、标签、待办、提醒建议和可搜索卡片。
+- 自动处理待处理和失败的收集内容，失败后可以一键重试。
+- 编辑卡片标题和摘要、完成待办、归档已处理内容、删除噪音。
+- 在今日页聚焦未完成待办、已安排提醒和高优先级内容。
+- 按状态、来源、重要程度、待办和提醒筛选搜索结果。
+- 使用命令中心清理文本、总结文本、搜索或总结今日重点。
 - 默认把原始内容保留在你的 Windows 电脑上。
-- 搜索标题、摘要、标签、待办、提醒、来源、文件路径和提取文本。
-- 预览 OpenAI 兼容接口与 Ollama 配置，同时默认保持仅本地模式。
+- 保存 OpenAI 兼容接口和 Ollama 端点配置，同时默认保持仅本地模式。
 
 ## Why Local-First
 
@@ -38,14 +46,6 @@ Download the latest Windows build from [GitHub Releases](https://github.com/zixu
 
 从 [GitHub Releases](https://github.com/zixuanjiang332/ai-inbox/releases) 下载最新 Windows 版本。
 
-## Screenshots
-
-Screenshots will be refreshed for v0.2 after the bilingual UI lands:
-
-- Inbox capture and card list
-- Search view
-- Settings language and privacy controls
-
 ## Current MVP Scope
 
 - Windows-first Tauri desktop app.
@@ -56,8 +56,12 @@ Screenshots will be refreshed for v0.2 after the bilingual UI lands:
 - Image OCR import.
 - Watched-folder settings.
 - Local rule enrichment.
+- Automatic processing queue and failed-item retry.
+- Durable card actions: edit, todo completion, archive, delete.
+- Due reminder polling and notification preview.
+- Search filters and Command Center.
 - Tray restore with `Ctrl+Shift+Space`.
-- Preview OpenAI-compatible and Ollama provider controls.
+- Persisted OpenAI-compatible and Ollama provider controls.
 
 ## Known Limitations
 
@@ -69,9 +73,9 @@ Screenshots will be refreshed for v0.2 after the bilingual UI lands:
 
 ## Roadmap
 
-- v0.2: bilingual UI, clearer onboarding, shadcn-inspired local UI primitives.
-- v0.3: stronger provider execution, richer import metadata, better watched-folder runtime.
-- v0.4: packaging polish, screenshots, issue templates, and contributor docs.
+- v0.3: useful local assistant baseline, actionable cards, command center, persistent settings, polished UI.
+- v0.4: stronger provider execution, richer import metadata, better watched-folder runtime.
+- v0.5: packaging polish, screenshots, issue templates, and contributor docs.
 
 ## Development
 

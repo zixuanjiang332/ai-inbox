@@ -15,6 +15,11 @@ export const fixtureItems: InboxItem[] = [
     status: "processed",
     importance: "high",
     errorMessage: null,
+    archivedAt: null,
+    deletedAt: null,
+    processedAt: "2026-05-06T09:31:00+08:00",
+    processingAttempts: 1,
+    lastProcessedAt: "2026-05-06T09:31:00+08:00",
     tags: [{ id: "tag-work", name: "工作", color: "#2563eb" }],
     todos: [
       {

@@ -1,22 +1,29 @@
 import { useEffect, useState } from "react";
+import { useInboxData } from "./app/useInboxData";
+import { useProcessingQueue } from "./app/useProcessingQueue";
+import { useReminderLoop } from "./app/useReminderLoop";
 import InboxView from "./components/InboxView";
 import PendingView from "./components/PendingView";
 import SearchView from "./components/SearchView";
 import SettingsView from "./components/SettingsView";
 import Sidebar from "./components/Sidebar";
 import TodayView from "./components/TodayView";
+import ItemDetailPanel from "./components/ItemDetailPanel";
+import CommandCenter from "./components/CommandCenter";
+import ToastHost from "./components/ToastHost";
 import { Alert } from "./components/ui";
 import type { MessageKey } from "./i18n/messages";
 import { useI18n } from "./i18n/useI18n";
 import {
   createFileItem,
   createTextItem,
+  archiveItem,
+  deleteItem,
   ingestFolderOnce,
-  listHydratedItems,
   previewNotification,
-  processHydratedItem,
+  updateItem,
+  updateTodo,
 } from "./lib/api";
-import { fixtureItems } from "./lib/fixtures";
 import type {
   CreateTextItemRequest,
   FolderIngestResult,
@@ -80,9 +87,15 @@ export function mergeRetryResult(existing: InboxItem, updated: InboxItem): Inbox
 export default function App() {
   const { t } = useI18n();
   const [activeView, setActiveView] = useState<ViewId>("inbox");
-  const [items, setItems] = useState<InboxItem[]>(fixtureItems);
+  const { items, setItems } = useInboxData();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [queuedProcessingIds, setQueuedProcessingIds] = useState<Set<string>>(() => new Set());
+  const { processItems, retryFailed } = useProcessingQueue({ setItems, setError });
+  useReminderLoop({ enabled: true, setError });
 
   function reminderPresetLabel(preset: ReminderPreset) {
     const labels: Record<ReminderPreset, MessageKey> = {
@@ -95,14 +108,21 @@ export default function App() {
   }
 
   useEffect(() => {
-    listHydratedItems()
-      .then((loadedItems) => {
-        setItems(loadedItems);
-      })
-      .catch(() => {
-        setItems(fixtureItems);
-      });
-  }, []);
+    const pendingItems = items.filter(
+      (item) =>
+        (item.status === "pending" || item.status === "failed") &&
+        !queuedProcessingIds.has(item.id),
+    );
+    if (pendingItems.length === 0) {
+      return;
+    }
+    setQueuedProcessingIds((current) => {
+      const next = new Set(current);
+      pendingItems.forEach((item) => next.add(item.id));
+      return next;
+    });
+    void processItems(pendingItems);
+  }, [items, processItems, queuedProcessingIds]);
 
   async function handleCaptureText(
     text: string,
@@ -120,6 +140,7 @@ export default function App() {
         sourceLabel: source.sourceLabel,
       });
       setItems((current) => [item, ...current]);
+      setNotice(t("toast.captureSaved"));
       return true;
     } catch (captureError) {
       setError(errorMessage(captureError));
@@ -131,13 +152,9 @@ export default function App() {
 
   async function handleRetry(itemId: string) {
     setError(null);
-    try {
-      const updated = await processHydratedItem(itemId);
-      setItems((current) =>
-        current.map((item) => (item.id === itemId ? mergeRetryResult(item, updated) : item)),
-      );
-    } catch (retryError) {
-      setError(errorMessage(retryError));
+    const item = items.find((item) => item.id === itemId);
+    if (item) {
+      await processItems([item]);
     }
   }
 
@@ -163,6 +180,11 @@ export default function App() {
       );
       if (importedItems.length > 0) {
         setItems((current) => [...importedItems, ...current]);
+        setNotice(
+          importedItems.length === 1
+            ? t("toast.importedOne")
+            : t("toast.imported", { count: importedItems.length }),
+        );
       }
       const failedCount = results.length - importedItems.length;
       if (failedCount > 0) {
@@ -189,8 +211,80 @@ export default function App() {
     return result;
   }
 
+  async function handleUpdateItem(input: {
+    itemId: string;
+    title?: string;
+    summary?: string;
+  }) {
+    setError(null);
+    try {
+      const updated = await updateItem(input);
+      setItems((current) =>
+        current.map((item) => (item.id === updated.id ? mergeRetryResult(item, updated) : item)),
+      );
+    } catch (updateError) {
+      setError(errorMessage(updateError));
+    }
+  }
+
+  async function handleToggleTodo(todoId: string, completed: boolean) {
+    setError(null);
+    try {
+      const updatedTodo = await updateTodo(todoId, completed);
+      setItems((current) =>
+        current.map((item) =>
+          item.id === updatedTodo.itemId
+            ? {
+                ...item,
+                todos: item.todos.map((todo) =>
+                  todo.id === updatedTodo.id ? updatedTodo : todo,
+                ),
+              }
+            : item,
+        ),
+      );
+    } catch (todoError) {
+      setError(errorMessage(todoError));
+    }
+  }
+
+  async function handleArchiveItem(itemId: string) {
+    setError(null);
+    try {
+      await archiveItem(itemId);
+      setItems((current) => current.filter((item) => item.id !== itemId));
+      setNotice(t("toast.archived"));
+      if (selectedItemId === itemId) {
+        setSelectedItemId(null);
+      }
+    } catch (archiveError) {
+      setError(errorMessage(archiveError));
+    }
+  }
+
+  async function handleDeleteItem(itemId: string) {
+    setError(null);
+    try {
+      await deleteItem(itemId);
+      setItems((current) => current.filter((item) => item.id !== itemId));
+      setNotice(t("toast.deleted"));
+      if (selectedItemId === itemId) {
+        setSelectedItemId(null);
+      }
+    } catch (deleteError) {
+      setError(errorMessage(deleteError));
+    }
+  }
+
   const activeViewLabel = t(viewLabelKeys[activeView]);
   const activeViewSubtitle = t(viewSubtitleKeys[activeView]);
+  const selectedItem = items.find((item) => item.id === selectedItemId) ?? null;
+  const itemActionProps = {
+    onToggleTodo: handleToggleTodo,
+    onOpenItem: setSelectedItemId,
+    onArchiveItem: handleArchiveItem,
+    onDeleteItem: handleDeleteItem,
+  };
 
   return (
     <main className="app-shell">
@@ -201,6 +295,9 @@ export default function App() {
             <h1>{activeViewLabel}</h1>
             <p>{activeViewSubtitle}</p>
           </div>
+          <button className="command-button" type="button" onClick={() => setCommandOpen(true)}>
+            {t("command.open")}
+          </button>
         </header>
         {error && (
           <Alert className="error-banner" variant="error">
@@ -216,22 +313,47 @@ export default function App() {
             onImportFiles={handleImportFiles}
             onCaptureError={setError}
             onPreviewReminder={handlePreviewReminder}
+            {...itemActionProps}
           />
         )}
         {activeView === "today" && (
-          <TodayView items={items} onPreviewReminder={handlePreviewReminder} />
+          <TodayView
+            items={items}
+            onPreviewReminder={handlePreviewReminder}
+            {...itemActionProps}
+          />
         )}
         {activeView === "pending" && (
           <PendingView
             items={items}
             onRetry={handleRetry}
+            onRetryAll={retryFailed}
             onPreviewReminder={handlePreviewReminder}
+            {...itemActionProps}
           />
         )}
         {activeView === "search" && (
-          <SearchView items={items} onPreviewReminder={handlePreviewReminder} />
+          <SearchView
+            items={items}
+            onPreviewReminder={handlePreviewReminder}
+            {...itemActionProps}
+          />
         )}
         {activeView === "settings" && <SettingsView onScanWatchFolder={handleScanWatchFolder} />}
+        <ItemDetailPanel
+          item={selectedItem}
+          onClose={() => setSelectedItemId(null)}
+          onSave={handleUpdateItem}
+          onToggleTodo={handleToggleTodo}
+          onArchive={handleArchiveItem}
+          onDelete={handleDeleteItem}
+        />
+        <CommandCenter
+          open={commandOpen}
+          items={items}
+          onClose={() => setCommandOpen(false)}
+        />
+        <ToastHost message={notice} />
       </section>
     </main>
   );

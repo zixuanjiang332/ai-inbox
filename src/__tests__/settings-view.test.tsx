@@ -2,19 +2,57 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsView from "../components/SettingsView";
-import { ingestFolderOnce, validateWatchFolder } from "../lib/api";
+import { getSettings, ingestFolderOnce, saveSettings, validateWatchFolder } from "../lib/api";
 import { renderWithI18n } from "../test/renderWithI18n";
 
 vi.mock("../lib/api", () => ({
+  getSettings: vi.fn(),
   ingestFolderOnce: vi.fn(),
+  saveSettings: vi.fn(),
   validateWatchFolder: vi.fn(),
 }));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(getSettings).mockResolvedValue({
+    providerMode: "basic",
+    baseUrl: null,
+    model: null,
+    localOnly: true,
+    sendForEnrichment: false,
+  });
+  vi.mocked(saveSettings).mockImplementation(async (settings) => settings);
 });
 
 describe("SettingsView", () => {
+  it("loads provider settings and persists provider changes", async () => {
+    vi.mocked(getSettings).mockResolvedValue({
+      providerMode: "open_ai_compatible",
+      baseUrl: "https://api.example.com/v1",
+      model: "gpt-4o-mini",
+      localOnly: false,
+      sendForEnrichment: true,
+    });
+    renderWithI18n(<SettingsView />);
+
+    expect(await screen.findByDisplayValue("https://api.example.com/v1")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("gpt-4o-mini")).toBeInTheDocument();
+    expect(screen.getByLabelText("Send captured text to provider")).toBeChecked();
+
+    await userEvent.clear(screen.getByLabelText("Model"));
+    await userEvent.type(screen.getByLabelText("Model"), "qwen-plus");
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+    expect(saveSettings).toHaveBeenCalledWith({
+      providerMode: "open_ai_compatible",
+      baseUrl: "https://api.example.com/v1",
+      model: "qwen-plus",
+      localOnly: false,
+      sendForEnrichment: true,
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("Settings saved");
+  });
+
   it("uses native radio inputs for AI mode choices", () => {
     renderWithI18n(<SettingsView />);
 
@@ -87,6 +125,11 @@ describe("SettingsView", () => {
           status: "pending",
           importance: "normal",
           errorMessage: null,
+          archivedAt: null,
+          deletedAt: null,
+          processedAt: null,
+          processingAttempts: 0,
+          lastProcessedAt: null,
           tags: [],
           todos: [],
           reminders: [],
@@ -120,6 +163,11 @@ describe("SettingsView", () => {
           status: "pending",
           importance: "normal",
           errorMessage: null,
+          archivedAt: null,
+          deletedAt: null,
+          processedAt: null,
+          processingAttempts: 0,
+          lastProcessedAt: null,
           tags: [],
           todos: [],
           reminders: [],
@@ -138,6 +186,11 @@ describe("SettingsView", () => {
           status: "pending",
           importance: "normal",
           errorMessage: null,
+          archivedAt: null,
+          deletedAt: null,
+          processedAt: null,
+          processingAttempts: 0,
+          lastProcessedAt: null,
           tags: [],
           todos: [],
           reminders: [],

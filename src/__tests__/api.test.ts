@@ -2,12 +2,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import {
   createFileItem,
+  createReminder,
   fromBackendHydratedItem,
+  getSettings,
   ingestFolderOnce,
+  listDueReminders,
   listHydratedItems,
+  markReminderSent,
   previewNotification,
+  processAllPending,
   processHydratedItem,
+  retryFailedItems,
+  runAssistantAction,
   searchItems,
+  saveSettings,
+  updateItem,
+  updateTodo,
   validateWatchFolder,
 } from "../lib/api";
 import type { BackendHydratedInboxItem, BackendInboxItem } from "../lib/types";
@@ -36,6 +46,11 @@ describe("createFileItem", () => {
       status: "pending",
       importance: "normal",
       error_message: null,
+      archived_at: null,
+      deleted_at: null,
+      processed_at: null,
+      processing_attempts: 0,
+      last_processed_at: null,
     };
     vi.mocked(invoke).mockResolvedValue(backendItem);
 
@@ -82,6 +97,11 @@ describe("ingestFolderOnce", () => {
       status: "pending",
       importance: "normal",
       error_message: null,
+      archived_at: null,
+      deleted_at: null,
+      processed_at: null,
+      processing_attempts: 0,
+      last_processed_at: null,
     };
     vi.mocked(invoke).mockResolvedValue({ items: [backendItem], failed_count: 1 });
 
@@ -130,6 +150,11 @@ describe("hydrated items", () => {
     status: "processed",
     importance: "normal",
     error_message: null,
+    archived_at: null,
+    deleted_at: null,
+    processed_at: "2026-05-06T12:01:00Z",
+    processing_attempts: 1,
+    last_processed_at: "2026-05-06T12:01:00Z",
     tags: [{ id: "tag-财务", name: "财务", color: "#2563eb" }],
     todos: [
       {
@@ -176,6 +201,8 @@ describe("hydrated items", () => {
           status: "scheduled",
         },
       ],
+      processedAt: "2026-05-06T12:01:00Z",
+      processingAttempts: 1,
     });
   });
 
@@ -202,5 +229,156 @@ describe("hydrated items", () => {
     });
 
     expect(invoke).toHaveBeenCalledWith("process_hydrated_item", { itemId: "item-1" });
+  });
+
+  it("invokes batch processing commands and maps their results", async () => {
+    vi.mocked(invoke).mockResolvedValue({
+      processed_count: 1,
+      failed_count: 0,
+      items: [hydratedItem],
+    });
+
+    await expect(processAllPending()).resolves.toMatchObject({
+      processedCount: 1,
+      failedCount: 0,
+      items: [{ id: "item-1" }],
+    });
+    expect(invoke).toHaveBeenCalledWith("process_all_pending");
+
+    vi.mocked(invoke).mockClear();
+    vi.mocked(invoke).mockResolvedValue({
+      processed_count: 1,
+      failed_count: 0,
+      items: [hydratedItem],
+    });
+
+    await expect(retryFailedItems()).resolves.toMatchObject({ processedCount: 1 });
+    expect(invoke).toHaveBeenCalledWith("retry_failed_items");
+  });
+
+  it("invokes item, todo, and reminder action commands", async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce(hydratedItem)
+      .mockResolvedValueOnce({
+        id: "todo-1",
+        item_id: "item-1",
+        text: "提交发票",
+        completed: true,
+        due_at: null,
+        created_at: "2026-05-06T12:01:00Z",
+      })
+      .mockResolvedValueOnce({
+        id: "reminder-2",
+        item_id: "item-1",
+        text: "Follow up",
+        remind_at: "2026-05-07T10:00:00Z",
+        status: "scheduled",
+      });
+
+    await updateItem({ itemId: "item-1", title: "New", summary: "Summary" });
+    expect(invoke).toHaveBeenCalledWith("update_item", {
+      input: { item_id: "item-1", title: "New", summary: "Summary" },
+    });
+
+    await updateTodo("todo-1", true);
+    expect(invoke).toHaveBeenCalledWith("update_todo", {
+      todoId: "todo-1",
+      completed: true,
+    });
+
+    await createReminder({
+      itemId: "item-1",
+      text: "Follow up",
+      remindAt: "2026-05-07T10:00:00Z",
+    });
+    expect(invoke).toHaveBeenCalledWith("create_reminder", {
+      input: {
+        item_id: "item-1",
+        text: "Follow up",
+        remind_at: "2026-05-07T10:00:00Z",
+      },
+    });
+  });
+
+  it("invokes due reminder, settings, and assistant commands", async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce([{ reminder: hydratedItem.reminders[0], item: hydratedItem }])
+      .mockResolvedValueOnce(hydratedItem.reminders[0])
+      .mockResolvedValueOnce({
+        provider_mode: "basic",
+        base_url: null,
+        model: null,
+        local_only: true,
+        send_for_enrichment: false,
+      })
+      .mockResolvedValueOnce({
+        provider_mode: "ollama",
+        base_url: "http://localhost:11434/v1",
+        model: "llama3.1",
+        local_only: false,
+        send_for_enrichment: true,
+      })
+      .mockResolvedValueOnce({
+        title: "Clean text",
+        body: "hello world",
+        item_ids: [],
+      });
+
+    await listDueReminders("2026-05-07T10:00:00Z");
+    expect(invoke).toHaveBeenCalledWith("list_due_reminders", {
+      now: "2026-05-07T10:00:00Z",
+    });
+
+    await markReminderSent("reminder-1");
+    expect(invoke).toHaveBeenCalledWith("mark_reminder_sent", { reminderId: "reminder-1" });
+
+    await expect(getSettings()).resolves.toMatchObject({ providerMode: "basic" });
+    await saveSettings({
+      providerMode: "ollama",
+      baseUrl: "http://localhost:11434/v1",
+      model: "llama3.1",
+      localOnly: false,
+      sendForEnrichment: true,
+    });
+    expect(invoke).toHaveBeenCalledWith("save_settings", {
+      settings: {
+        provider_mode: "ollama",
+        base_url: "http://localhost:11434/v1",
+        model: "llama3.1",
+        local_only: false,
+        send_for_enrichment: true,
+      },
+    });
+
+    await expect(
+      runAssistantAction({ action: "clean_text", text: "hello\r\nworld" }),
+    ).resolves.toMatchObject({ body: "hello world" });
+    expect(invoke).toHaveBeenCalledWith("run_assistant_action", {
+      input: { action: "clean_text", text: "hello\r\nworld" },
+    });
+  });
+
+  it("returns browser-preview fallbacks for passive settings and reminder reads", async () => {
+    vi.mocked(invoke).mockRejectedValue(
+      new TypeError("Cannot read properties of undefined (reading 'invoke')"),
+    );
+
+    await expect(listDueReminders("2026-05-07T10:00:00Z")).resolves.toEqual([]);
+    await expect(getSettings()).resolves.toMatchObject({
+      providerMode: "basic",
+      localOnly: true,
+    });
+    await expect(
+      saveSettings({
+        providerMode: "ollama",
+        baseUrl: "http://localhost:11434/v1",
+        model: "llama3.1",
+        localOnly: false,
+        sendForEnrichment: true,
+      }),
+    ).resolves.toMatchObject({
+      providerMode: "ollama",
+      baseUrl: "http://localhost:11434/v1",
+    });
   });
 });

@@ -25,6 +25,11 @@ export interface InboxItem {
   status: ProcessingStatus;
   importance: Importance;
   errorMessage: string | null;
+  archivedAt: string | null;
+  deletedAt: string | null;
+  processedAt: string | null;
+  processingAttempts: number;
+  lastProcessedAt: string | null;
   tags: Tag[];
   todos: Todo[];
   reminders: Reminder[];
@@ -75,6 +80,11 @@ export interface BackendInboxItem {
   status: ProcessingStatus;
   importance: Importance;
   error_message: string | null;
+  archived_at?: string | null;
+  deleted_at?: string | null;
+  processed_at?: string | null;
+  processing_attempts?: number;
+  last_processed_at?: string | null;
 }
 
 export interface BackendHydratedInboxItem extends BackendInboxItem {
@@ -104,4 +114,92 @@ export interface BackendFolderIngestResult {
 export interface FolderIngestResult {
   items: InboxItem[];
   failedCount: number;
+}
+
+export interface BackendProcessingBatchResult {
+  processed_count: number;
+  failed_count: number;
+  items: BackendHydratedInboxItem[];
+}
+
+export interface ProcessingBatchResult {
+  processedCount: number;
+  failedCount: number;
+  items: InboxItem[];
+}
+
+export interface UpdateItemInput {
+  itemId: string;
+  title?: string;
+  summary?: string;
+}
+
+export interface CreateReminderInput {
+  itemId: string;
+  text: string;
+  remindAt: string;
+}
+
+export interface BackendDueReminder {
+  reminder: {
+    id: string;
+    item_id?: string;
+    itemId?: string;
+    text: string;
+    remind_at?: string | null;
+    remindAt?: string | null;
+    status: "scheduled" | "sent" | "cancelled";
+  };
+  item: BackendInboxItem;
+}
+
+export interface DueReminder {
+  reminder: Reminder;
+  item: InboxItem;
+}
+
+export type ProviderMode = "basic" | "open_ai_compatible" | "ollama";
+
+export interface AppSettings {
+  providerMode: ProviderMode;
+  baseUrl: string | null;
+  model: string | null;
+  localOnly: boolean;
+  sendForEnrichment: boolean;
+}
+
+export interface BackendAppSettings {
+  provider_mode: ProviderMode;
+  base_url: string | null;
+  model: string | null;
+  local_only: boolean;
+  send_for_enrichment: boolean;
+}
+
+export interface AssistantActionRequest {
+  action: string;
+  text?: string;
+  itemId?: string;
+  query?: string;
+  apiKey?: string;
+}
+
+export interface BackendAssistantActionRequest {
+  action: string;
+  text?: string;
+  item_id?: string;
+  query?: string;
+  api_key?: string;
+}
+
+export interface AssistantActionResponse {
+  title: string;
+  body: string;
+  itemIds: string[];
+}
+
+export interface BackendAssistantActionResponse {
+  title: string;
+  body: string;
+  item_ids: string[];
 }

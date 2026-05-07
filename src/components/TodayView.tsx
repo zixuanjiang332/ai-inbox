@@ -7,9 +7,20 @@ import { EmptyState, HelpCard } from "./ui";
 interface TodayViewProps {
   items: InboxItem[];
   onPreviewReminder?: (item: InboxItem, preset: ReminderPreset) => Promise<void> | void;
+  onToggleTodo?: (todoId: string, completed: boolean) => Promise<void> | void;
+  onOpenItem?: (itemId: string) => void;
+  onArchiveItem?: (itemId: string) => Promise<void> | void;
+  onDeleteItem?: (itemId: string) => Promise<void> | void;
 }
 
-export default function TodayView({ items, onPreviewReminder }: TodayViewProps) {
+export default function TodayView({
+  items,
+  onPreviewReminder,
+  onToggleTodo,
+  onOpenItem,
+  onArchiveItem,
+  onDeleteItem,
+}: TodayViewProps) {
   const { t } = useI18n();
   const openTodos = useMemo(
     () => items.flatMap((item) => item.todos.filter((todo) => !todo.completed)),
@@ -63,7 +74,15 @@ export default function TodayView({ items, onPreviewReminder }: TodayViewProps) 
       {focusItems.length > 0 ? (
         <div className="card-list">
           {focusItems.map((item) => (
-            <ItemCard item={item} key={item.id} onPreviewReminder={onPreviewReminder} />
+            <ItemCard
+              item={item}
+              key={item.id}
+              onPreviewReminder={onPreviewReminder}
+              onToggleTodo={onToggleTodo}
+              onOpenItem={onOpenItem}
+              onArchiveItem={onArchiveItem}
+              onDeleteItem={onDeleteItem}
+            />
           ))}
         </div>
       ) : (

@@ -1,9 +1,9 @@
-import { FolderPlus, FolderSearch } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { FolderPlus, FolderSearch, Save } from "lucide-react";
+import { type FormEvent, useEffect, useState } from "react";
 import type { LanguagePreference } from "../i18n/language";
 import { useI18n } from "../i18n/useI18n";
-import { ingestFolderOnce, validateWatchFolder } from "../lib/api";
-import type { FolderIngestResult } from "../lib/types";
+import { getSettings, ingestFolderOnce, saveSettings, validateWatchFolder } from "../lib/api";
+import type { AppSettings, FolderIngestResult, ProviderMode } from "../lib/types";
 import {
   Button,
   Card,
@@ -20,10 +20,18 @@ import {
 
 const aiModeValues = ["basic", "open_ai_compatible", "ollama"] as const;
 
-type AiMode = (typeof aiModeValues)[number];
+type AiMode = ProviderMode;
 type WatchFolderStatus = {
   kind: "error" | "info" | "success";
   message: string;
+};
+
+const defaultSettings: AppSettings = {
+  providerMode: "basic",
+  baseUrl: null,
+  model: null,
+  localOnly: true,
+  sendForEnrichment: false,
 };
 
 interface SettingsViewProps {
@@ -37,8 +45,12 @@ function errorMessage(error: unknown): string {
 export default function SettingsView({ onScanWatchFolder = ingestFolderOnce }: SettingsViewProps) {
   const { preference, setPreference, t } = useI18n();
   const [aiMode, setAiMode] = useState<AiMode>("basic");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [model, setModel] = useState("");
   const [localOnly, setLocalOnly] = useState(true);
   const [sendForEnrichment, setSendForEnrichment] = useState(false);
+  const [settingsStatus, setSettingsStatus] = useState<WatchFolderStatus | null>(null);
+  const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [watchFolderPath, setWatchFolderPath] = useState("");
   const [watchedFolders, setWatchedFolders] = useState<string[]>([]);
   const [watchFolderStatus, setWatchFolderStatus] = useState<WatchFolderStatus | null>(null);
@@ -57,10 +69,64 @@ export default function SettingsView({ onScanWatchFolder = ingestFolderOnce }: S
       : t("settings.watch.count", { count: watchedFolders.length });
   const canScanWatchFolder = watchFolderPath.trim().length > 0 && !isScanningWatchFolder;
 
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadSettings() {
+      try {
+        const settings = await getSettings();
+        if (cancelled) {
+          return;
+        }
+        setAiMode(settings.providerMode);
+        setBaseUrl(settings.baseUrl ?? "");
+        setModel(settings.model ?? "");
+        setLocalOnly(settings.localOnly);
+        setSendForEnrichment(settings.localOnly ? false : settings.sendForEnrichment);
+      } catch (error) {
+        if (!cancelled) {
+          setSettingsStatus({ kind: "error", message: errorMessage(error) });
+        }
+      }
+    }
+
+    void loadSettings();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   function handleLocalOnlyChange(enabled: boolean) {
     setLocalOnly(enabled);
     if (enabled) {
       setSendForEnrichment(false);
+    }
+  }
+
+  async function handleSaveSettings() {
+    setIsSavingSettings(true);
+    setSettingsStatus({ kind: "info", message: t("settings.saving") });
+
+    try {
+      const saved = await saveSettings({
+        ...defaultSettings,
+        providerMode: aiMode,
+        baseUrl: baseUrl.trim() || null,
+        model: model.trim() || null,
+        localOnly,
+        sendForEnrichment: localOnly ? false : sendForEnrichment,
+      });
+      setAiMode(saved.providerMode);
+      setBaseUrl(saved.baseUrl ?? "");
+      setModel(saved.model ?? "");
+      setLocalOnly(saved.localOnly);
+      setSendForEnrichment(saved.localOnly ? false : saved.sendForEnrichment);
+      setSettingsStatus({ kind: "success", message: t("settings.saved") });
+    } catch (error) {
+      setSettingsStatus({ kind: "error", message: errorMessage(error) });
+    } finally {
+      setIsSavingSettings(false);
     }
   }
 
@@ -169,7 +235,9 @@ export default function SettingsView({ onScanWatchFolder = ingestFolderOnce }: S
             <Input
               type="url"
               placeholder={t("settings.provider.baseUrlPlaceholder")}
+              value={baseUrl}
               disabled={localOnly}
+              onChange={(event) => setBaseUrl(event.target.value)}
             />
           </label>
           <label className="settings-field">
@@ -177,7 +245,9 @@ export default function SettingsView({ onScanWatchFolder = ingestFolderOnce }: S
             <Input
               type="text"
               placeholder={t("settings.provider.modelPlaceholder")}
+              value={model}
               disabled={localOnly}
+              onChange={(event) => setModel(event.target.value)}
             />
           </label>
           <label className="settings-field">
@@ -188,6 +258,24 @@ export default function SettingsView({ onScanWatchFolder = ingestFolderOnce }: S
               disabled={localOnly}
             />
           </label>
+          <div className="settings-save-row">
+            <Button
+              type="button"
+              disabled={isSavingSettings}
+              icon={<Save aria-hidden="true" focusable="false" size={16} />}
+              onClick={handleSaveSettings}
+            >
+              {isSavingSettings ? t("settings.saving") : t("settings.save")}
+            </Button>
+          </div>
+          {settingsStatus ? (
+            <Alert
+              className={`settings-status settings-status-${settingsStatus.kind}`}
+              variant={settingsStatus.kind === "error" ? "error" : settingsStatus.kind}
+            >
+              {settingsStatus.message}
+            </Alert>
+          ) : null}
         </CardContent>
       </Card>
 

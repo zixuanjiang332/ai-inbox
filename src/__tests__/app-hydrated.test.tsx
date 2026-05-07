@@ -9,10 +9,20 @@ import { renderWithI18n } from "../test/renderWithI18n";
 vi.mock("../lib/api", () => ({
   createFileItem: vi.fn(),
   createTextItem: vi.fn(),
+  archiveItem: vi.fn(),
+  deleteItem: vi.fn(),
+  getSettings: vi.fn(),
   ingestFolderOnce: vi.fn(),
   listHydratedItems: vi.fn(),
+  listDueReminders: vi.fn(),
+  markReminderSent: vi.fn(),
   previewNotification: vi.fn(),
   processHydratedItem: vi.fn(),
+  retryFailedItems: vi.fn(),
+  runAssistantAction: vi.fn(),
+  saveSettings: vi.fn(),
+  updateItem: vi.fn(),
+  updateTodo: vi.fn(),
   validateWatchFolder: vi.fn(),
 }));
 
@@ -30,6 +40,11 @@ const failedItem: InboxItem = {
   status: "failed",
   importance: "normal",
   errorMessage: "Could not process item",
+  archivedAt: null,
+  deletedAt: null,
+  processedAt: null,
+  processingAttempts: 1,
+  lastProcessedAt: "2026-05-06T12:00:00Z",
   tags: [],
   todos: [],
   reminders: [],
@@ -62,9 +77,6 @@ describe("App hydrated data flow", () => {
     renderWithI18n(<App />);
 
     await waitFor(() => expect(listHydratedItems).toHaveBeenCalled());
-    await userEvent.click(screen.getByRole("button", { name: "Pending" }));
-    await userEvent.click(screen.getByRole("button", { name: "Retry processing" }));
-
     await waitFor(() =>
       expect(processHydratedItem).toHaveBeenCalledWith("failed-1"),
     );

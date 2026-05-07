@@ -14,10 +14,20 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 vi.mock("../lib/api", () => ({
   createFileItem: vi.fn(),
   createTextItem: vi.fn(),
+  archiveItem: vi.fn(),
+  deleteItem: vi.fn(),
+  getSettings: vi.fn(),
   ingestFolderOnce: vi.fn(),
   listHydratedItems: vi.fn(),
+  listDueReminders: vi.fn(),
+  markReminderSent: vi.fn(),
   previewNotification: vi.fn(),
   processHydratedItem: vi.fn(),
+  retryFailedItems: vi.fn(),
+  runAssistantAction: vi.fn(),
+  saveSettings: vi.fn(),
+  updateItem: vi.fn(),
+  updateTodo: vi.fn(),
   validateWatchFolder: vi.fn(),
 }));
 
@@ -35,6 +45,11 @@ const importedItem: InboxItem = {
   status: "pending",
   importance: "normal",
   errorMessage: null,
+  archivedAt: null,
+  deletedAt: null,
+  processedAt: null,
+  processingAttempts: 0,
+  lastProcessedAt: null,
   tags: [],
   todos: [],
   reminders: [],
@@ -110,5 +125,8 @@ describe("App file import", () => {
       sourceType: "clipboard",
       sourceLabel: "Clipboard",
     });
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Saved to inbox and queued for processing.",
+    );
   });
 });

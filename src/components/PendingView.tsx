@@ -7,12 +7,27 @@ import { Button, EmptyState, HelpCard } from "./ui";
 interface PendingViewProps {
   items: InboxItem[];
   onRetry: (itemId: string) => Promise<void>;
+  onRetryAll?: () => Promise<unknown> | unknown;
   onPreviewReminder?: (item: InboxItem, preset: ReminderPreset) => Promise<void> | void;
+  onToggleTodo?: (todoId: string, completed: boolean) => Promise<void> | void;
+  onOpenItem?: (itemId: string) => void;
+  onArchiveItem?: (itemId: string) => Promise<void> | void;
+  onDeleteItem?: (itemId: string) => Promise<void> | void;
 }
 
-export default function PendingView({ items, onRetry, onPreviewReminder }: PendingViewProps) {
+export default function PendingView({
+  items,
+  onRetry,
+  onRetryAll,
+  onPreviewReminder,
+  onToggleTodo,
+  onOpenItem,
+  onArchiveItem,
+  onDeleteItem,
+}: PendingViewProps) {
   const { t } = useI18n();
   const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [retryingAll, setRetryingAll] = useState(false);
   const pendingItems = useMemo(
     () => items.filter((item) => item.status === "pending" || item.status === "failed"),
     [items],
@@ -24,6 +39,18 @@ export default function PendingView({ items, onRetry, onPreviewReminder }: Pendi
       await onRetry(itemId);
     } finally {
       setRetryingId(null);
+    }
+  }
+
+  async function handleRetryAll() {
+    if (!onRetryAll) {
+      return;
+    }
+    setRetryingAll(true);
+    try {
+      await onRetryAll();
+    } finally {
+      setRetryingAll(false);
     }
   }
 
@@ -50,6 +77,17 @@ export default function PendingView({ items, onRetry, onPreviewReminder }: Pendi
         actions={[t("help.pending.action1"), t("help.pending.action2")]}
       />
       <div className="pending-list">
+        {onRetryAll ? (
+          <div className="pending-actions">
+            <div className="pending-meta">
+              <strong>{t("pending.bulkTitle")}</strong>
+              <span>{t("pending.bulkBody")}</span>
+            </div>
+            <Button type="button" disabled={retryingAll} onClick={handleRetryAll}>
+              {retryingAll ? t("pending.processing") : t("pending.retryAll")}
+            </Button>
+          </div>
+        ) : null}
         {pendingItems.map((item) => {
           const retrying = retryingId === item.id;
           const actionLabel =
@@ -60,7 +98,14 @@ export default function PendingView({ items, onRetry, onPreviewReminder }: Pendi
 
           return (
             <div className="pending-row" key={item.id}>
-              <ItemCard item={item} onPreviewReminder={onPreviewReminder} />
+              <ItemCard
+                item={item}
+                onPreviewReminder={onPreviewReminder}
+                onToggleTodo={onToggleTodo}
+                onOpenItem={onOpenItem}
+                onArchiveItem={onArchiveItem}
+                onDeleteItem={onDeleteItem}
+              />
               <div className="pending-actions">
                 <div className="pending-meta">
                   <strong>{statusLabel}</strong>

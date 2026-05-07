@@ -9,10 +9,20 @@ import { renderWithI18n } from "../test/renderWithI18n";
 vi.mock("../lib/api", () => ({
   createFileItem: vi.fn(),
   createTextItem: vi.fn(),
+  archiveItem: vi.fn(),
+  deleteItem: vi.fn(),
+  getSettings: vi.fn(),
   ingestFolderOnce: vi.fn(),
   listHydratedItems: vi.fn(),
+  listDueReminders: vi.fn(),
+  markReminderSent: vi.fn(),
   previewNotification: vi.fn(),
   processHydratedItem: vi.fn(),
+  retryFailedItems: vi.fn(),
+  runAssistantAction: vi.fn(),
+  saveSettings: vi.fn(),
+  updateItem: vi.fn(),
+  updateTodo: vi.fn(),
   validateWatchFolder: vi.fn(),
 }));
 

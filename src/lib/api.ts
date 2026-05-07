@@ -1,17 +1,44 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AppSettings,
+  AssistantActionRequest,
+  AssistantActionResponse,
+  BackendAppSettings,
+  BackendAssistantActionRequest,
+  BackendAssistantActionResponse,
+  BackendDueReminder,
   BackendFolderIngestResult,
   BackendHydratedInboxItem,
   BackendInboxItem,
+  BackendProcessingBatchResult,
+  CreateReminderInput,
   CreateTextItemRequest,
+  DueReminder,
   FolderIngestResult,
   InboxItem,
+  ProcessingBatchResult,
+  Reminder,
+  Todo,
+  UpdateItemInput,
 } from "./types";
 
 interface BackendCreateTextItemRequest {
   text: string;
   source_type: CreateTextItemRequest["sourceType"];
   source_label: string | null;
+}
+
+const browserPreviewSettings: AppSettings = {
+  providerMode: "basic",
+  baseUrl: null,
+  model: null,
+  localOnly: true,
+  sendForEnrichment: false,
+};
+
+function isBrowserPreviewInvokeError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("reading 'invoke'");
 }
 
 function fromBackendItem(item: BackendInboxItem): InboxItem {
@@ -29,9 +56,49 @@ function fromBackendItem(item: BackendInboxItem): InboxItem {
     status: item.status,
     importance: item.importance,
     errorMessage: item.error_message,
+    archivedAt: item.archived_at ?? null,
+    deletedAt: item.deleted_at ?? null,
+    processedAt: item.processed_at ?? null,
+    processingAttempts: item.processing_attempts ?? 0,
+    lastProcessedAt: item.last_processed_at ?? null,
     tags: [],
     todos: [],
     reminders: [],
+  };
+}
+
+function fromBackendTodo(todo: BackendHydratedInboxItem["todos"][number]): Todo {
+  return {
+    id: todo.id,
+    itemId: todo.item_id,
+    text: todo.text,
+    completed: todo.completed,
+    dueAt: todo.due_at,
+    createdAt: todo.created_at,
+  };
+}
+
+function fromBackendReminder(
+  reminder: BackendHydratedInboxItem["reminders"][number] | BackendDueReminder["reminder"],
+): Reminder {
+  const itemId =
+    "item_id" in reminder && reminder.item_id
+      ? reminder.item_id
+      : "itemId" in reminder && reminder.itemId
+        ? reminder.itemId
+        : "";
+  const remindAt =
+    "remind_at" in reminder && reminder.remind_at != null
+      ? reminder.remind_at
+      : "remindAt" in reminder && reminder.remindAt != null
+        ? reminder.remindAt
+        : "";
+  return {
+    id: reminder.id,
+    itemId,
+    text: reminder.text,
+    remindAt,
+    status: reminder.status,
   };
 }
 
@@ -39,21 +106,56 @@ export function fromBackendHydratedItem(item: BackendHydratedInboxItem): InboxIt
   return {
     ...fromBackendItem(item),
     tags: item.tags,
-    todos: item.todos.map((todo) => ({
-      id: todo.id,
-      itemId: todo.item_id,
-      text: todo.text,
-      completed: todo.completed,
-      dueAt: todo.due_at,
-      createdAt: todo.created_at,
-    })),
-    reminders: item.reminders.map((reminder) => ({
-      id: reminder.id,
-      itemId: reminder.item_id,
-      text: reminder.text,
-      remindAt: reminder.remind_at ?? "",
-      status: reminder.status,
-    })),
+    todos: item.todos.map(fromBackendTodo),
+    reminders: item.reminders.map(fromBackendReminder),
+  };
+}
+
+function fromBackendProcessingBatch(result: BackendProcessingBatchResult): ProcessingBatchResult {
+  return {
+    processedCount: result.processed_count,
+    failedCount: result.failed_count,
+    items: result.items.map(fromBackendHydratedItem),
+  };
+}
+
+function fromBackendSettings(settings: BackendAppSettings): AppSettings {
+  return {
+    providerMode: settings.provider_mode,
+    baseUrl: settings.base_url,
+    model: settings.model,
+    localOnly: settings.local_only,
+    sendForEnrichment: settings.send_for_enrichment,
+  };
+}
+
+function toBackendSettings(settings: AppSettings): BackendAppSettings {
+  return {
+    provider_mode: settings.providerMode,
+    base_url: settings.baseUrl,
+    model: settings.model,
+    local_only: settings.localOnly,
+    send_for_enrichment: settings.sendForEnrichment,
+  };
+}
+
+function toBackendAssistantAction(input: AssistantActionRequest): BackendAssistantActionRequest {
+  return {
+    action: input.action,
+    ...(input.text !== undefined ? { text: input.text } : {}),
+    ...(input.itemId !== undefined ? { item_id: input.itemId } : {}),
+    ...(input.query !== undefined ? { query: input.query } : {}),
+    ...(input.apiKey !== undefined ? { api_key: input.apiKey } : {}),
+  };
+}
+
+function fromBackendAssistantAction(
+  response: BackendAssistantActionResponse,
+): AssistantActionResponse {
+  return {
+    title: response.title,
+    body: response.body,
+    itemIds: response.item_ids,
   };
 }
 
@@ -111,4 +213,121 @@ export async function processItem(itemId: string): Promise<InboxItem> {
 export async function processHydratedItem(itemId: string): Promise<InboxItem> {
   const item = await invoke<BackendHydratedInboxItem>("process_hydrated_item", { itemId });
   return fromBackendHydratedItem(item);
+}
+
+export async function processAllPending(): Promise<ProcessingBatchResult> {
+  const result = await invoke<BackendProcessingBatchResult>("process_all_pending");
+  return fromBackendProcessingBatch(result);
+}
+
+export async function retryFailedItems(): Promise<ProcessingBatchResult> {
+  const result = await invoke<BackendProcessingBatchResult>("retry_failed_items");
+  return fromBackendProcessingBatch(result);
+}
+
+export async function updateItem(input: UpdateItemInput): Promise<InboxItem> {
+  const item = await invoke<BackendHydratedInboxItem>("update_item", {
+    input: {
+      item_id: input.itemId,
+      title: input.title,
+      summary: input.summary,
+    },
+  });
+  return fromBackendHydratedItem(item);
+}
+
+export async function archiveItem(itemId: string): Promise<InboxItem> {
+  const item = await invoke<BackendInboxItem>("archive_item", { itemId });
+  return fromBackendItem(item);
+}
+
+export async function deleteItem(itemId: string): Promise<InboxItem> {
+  const item = await invoke<BackendInboxItem>("delete_item", { itemId });
+  return fromBackendItem(item);
+}
+
+export async function updateTodo(todoId: string, completed: boolean): Promise<Todo> {
+  const todo = await invoke<BackendHydratedInboxItem["todos"][number]>("update_todo", {
+    todoId,
+    completed,
+  });
+  return fromBackendTodo(todo);
+}
+
+export async function createReminder(input: CreateReminderInput): Promise<Reminder> {
+  const reminder = await invoke<BackendDueReminder["reminder"]>("create_reminder", {
+    input: {
+      item_id: input.itemId,
+      text: input.text,
+      remind_at: input.remindAt,
+    },
+  });
+  return fromBackendReminder(reminder);
+}
+
+export async function snoozeReminder(reminderId: string, remindAt: string): Promise<Reminder> {
+  const reminder = await invoke<BackendDueReminder["reminder"]>("snooze_reminder", {
+    input: {
+      reminder_id: reminderId,
+      remind_at: remindAt,
+    },
+  });
+  return fromBackendReminder(reminder);
+}
+
+export async function listDueReminders(now: string): Promise<DueReminder[]> {
+  try {
+    const reminders = await invoke<BackendDueReminder[]>("list_due_reminders", { now });
+    return reminders.map((due) => ({
+      reminder: fromBackendReminder(due.reminder),
+      item: fromBackendItem(due.item),
+    }));
+  } catch (error) {
+    if (isBrowserPreviewInvokeError(error)) {
+      return [];
+    }
+    throw error;
+  }
+}
+
+export async function markReminderSent(reminderId: string): Promise<Reminder> {
+  const reminder = await invoke<BackendDueReminder["reminder"]>("mark_reminder_sent", {
+    reminderId,
+  });
+  return fromBackendReminder(reminder);
+}
+
+export async function getSettings(): Promise<AppSettings> {
+  try {
+    const settings = await invoke<BackendAppSettings>("get_settings");
+    return fromBackendSettings(settings);
+  } catch (error) {
+    if (isBrowserPreviewInvokeError(error)) {
+      return browserPreviewSettings;
+    }
+    throw error;
+  }
+}
+
+export async function saveSettings(settings: AppSettings): Promise<AppSettings> {
+  try {
+    const saved = await invoke<BackendAppSettings>("save_settings", {
+      settings: toBackendSettings(settings),
+    });
+    return fromBackendSettings(saved);
+  } catch (error) {
+    if (isBrowserPreviewInvokeError(error)) {
+      return settings;
+    }
+    throw error;
+  }
+}
+
+export async function runAssistantAction(
+  input: AssistantActionRequest,
+): Promise<AssistantActionResponse> {
+  const response = await invoke<BackendAssistantActionResponse>("run_assistant_action", {
+    input: toBackendAssistantAction(input),
+  });
+  return fromBackendAssistantAction(response);
 }
