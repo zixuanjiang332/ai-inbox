@@ -1,6 +1,8 @@
 import { useMemo } from "react";
+import { useI18n } from "../i18n/useI18n";
 import type { InboxItem, ReminderPreset } from "../lib/types";
 import ItemCard from "./ItemCard";
+import { EmptyState, HelpCard } from "./ui";
 
 interface TodayViewProps {
   items: InboxItem[];
@@ -8,6 +10,7 @@ interface TodayViewProps {
 }
 
 export default function TodayView({ items, onPreviewReminder }: TodayViewProps) {
+  const { t } = useI18n();
   const openTodos = useMemo(
     () => items.flatMap((item) => item.todos.filter((todo) => !todo.completed)),
     [items],
@@ -36,18 +39,24 @@ export default function TodayView({ items, onPreviewReminder }: TodayViewProps) 
 
   return (
     <div className="view-stack">
-      <section className="summary-band" aria-label="Today summary">
+      <HelpCard
+        id="today-focus"
+        title={t("help.today.title")}
+        body={t("help.today.body")}
+        actions={[t("help.today.action1"), t("help.today.action2")]}
+      />
+      <section className="summary-band" aria-label={t("today.summaryLabel")}>
         <div className="summary-stat">
           <strong>{openTodos.length}</strong>
-          <span>Open todos</span>
+          <span>{t("today.openTodos")}</span>
         </div>
         <div className="summary-stat">
           <strong>{scheduledReminders.length}</strong>
-          <span>Scheduled reminders</span>
+          <span>{t("today.scheduledReminders")}</span>
         </div>
         <div className="summary-stat">
           <strong>{highImportanceItems.length}</strong>
-          <span>High-importance items</span>
+          <span>{t("today.highImportance")}</span>
         </div>
       </section>
 
@@ -58,10 +67,7 @@ export default function TodayView({ items, onPreviewReminder }: TodayViewProps) 
           ))}
         </div>
       ) : (
-        <div className="empty-state">
-          <h2>No focus items</h2>
-          <p>Open todos, scheduled reminders, and high-importance items appear here.</p>
-        </div>
+        <EmptyState title={t("today.emptyTitle")} body={t("today.emptyBody")} />
       )}
     </div>
   );

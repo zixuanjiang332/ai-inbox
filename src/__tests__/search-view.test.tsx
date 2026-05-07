@@ -38,4 +38,12 @@ describe("SearchView", () => {
     expect(screen.queryByText("客户反馈：登录验证码收不到")).not.toBeInTheDocument();
     expect(screen.queryByText("报销发票整理")).not.toBeInTheDocument();
   });
+
+  it("renders Chinese search help and empty state", () => {
+    renderWithI18n(<SearchView items={[]} />, { languagePreference: "zh-CN" });
+
+    expect(screen.getByLabelText("搜索收集箱")).toBeInTheDocument();
+    expect(screen.getByText("搜索所有收集字段")).toBeInTheDocument();
+    expect(screen.getByText("没有结果")).toBeInTheDocument();
+  });
 });
