@@ -1,7 +1,7 @@
 use crate::errors::{AppError, AppResult};
 use crate::models::{
     AppSettings, CreateTextItem, DueReminder, ImportMetadata, InboxItem, ProviderMode,
-    ReminderRecord, SourceType, TodoRecord,
+    ReminderRecord, SourceType, TodoRecord, WatchedFolder,
 };
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection};
@@ -492,6 +492,149 @@ pub fn find_import_by_path_fingerprint(
         Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
         Err(error) => Err(AppError::from(error)),
     }
+}
+
+pub fn insert_watched_folder(conn: &Connection, path: &str) -> AppResult<WatchedFolder> {
+    let path = path.trim();
+    if path.is_empty() {
+        return Err(AppError::InvalidRequest(
+            "Watch folder path cannot be empty".to_string(),
+        ));
+    }
+
+    let now = Utc::now().to_rfc3339();
+    let id = Uuid::new_v4().to_string();
+    conn.execute(
+        r#"
+        INSERT OR IGNORE INTO watched_folders (
+            id, path, enabled, created_at, updated_at
+        ) VALUES (?1, ?2, 1, ?3, ?3)
+        "#,
+        params![id.as_str(), path, now.as_str()],
+    )?;
+    get_watched_folder_by_path(conn, path)
+}
+
+pub fn list_watched_folders(conn: &Connection) -> AppResult<Vec<WatchedFolder>> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT id, path, enabled, last_scan_at, last_error, imported_count, failed_count,
+               duplicate_count, created_at, updated_at
+        FROM watched_folders
+        ORDER BY created_at ASC, id ASC
+        "#,
+    )?;
+    let rows = stmt.query_map([], row_to_watched_folder)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+pub fn get_watched_folder(conn: &Connection, folder_id: &str) -> AppResult<WatchedFolder> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT id, path, enabled, last_scan_at, last_error, imported_count, failed_count,
+               duplicate_count, created_at, updated_at
+        FROM watched_folders
+        WHERE id = ?1
+        "#,
+    )?;
+    match stmt.query_row(params![folder_id], row_to_watched_folder) {
+        Ok(folder) => Ok(folder),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Err(AppError::InvalidRequest(
+            "Watched folder was not found".to_string(),
+        )),
+        Err(error) => Err(AppError::from(error)),
+    }
+}
+
+fn get_watched_folder_by_path(conn: &Connection, path: &str) -> AppResult<WatchedFolder> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT id, path, enabled, last_scan_at, last_error, imported_count, failed_count,
+               duplicate_count, created_at, updated_at
+        FROM watched_folders
+        WHERE path = ?1
+        "#,
+    )?;
+    stmt.query_row(params![path], row_to_watched_folder)
+        .map_err(AppError::from)
+}
+
+pub fn update_watched_folder(
+    conn: &Connection,
+    folder_id: &str,
+    enabled: bool,
+) -> AppResult<WatchedFolder> {
+    update_watched_folder_enabled(conn, folder_id, enabled)
+}
+
+pub fn update_watched_folder_enabled(
+    conn: &Connection,
+    folder_id: &str,
+    enabled: bool,
+) -> AppResult<WatchedFolder> {
+    let updated = conn.execute(
+        r#"
+        UPDATE watched_folders
+        SET enabled = ?1, updated_at = ?2
+        WHERE id = ?3
+        "#,
+        params![enabled, Utc::now().to_rfc3339(), folder_id],
+    )?;
+    if updated == 0 {
+        return Err(AppError::InvalidRequest(
+            "Watched folder was not found".to_string(),
+        ));
+    }
+    get_watched_folder(conn, folder_id)
+}
+
+pub fn remove_watched_folder(conn: &Connection, folder_id: &str) -> AppResult<()> {
+    let deleted = conn.execute(
+        "DELETE FROM watched_folders WHERE id = ?1",
+        params![folder_id],
+    )?;
+    if deleted == 0 {
+        return Err(AppError::InvalidRequest(
+            "Watched folder was not found".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn record_watched_folder_scan(
+    conn: &Connection,
+    folder_id: &str,
+    imported_count: i64,
+    failed_count: i64,
+    duplicate_count: i64,
+    last_error: Option<&str>,
+) -> AppResult<WatchedFolder> {
+    let updated = conn.execute(
+        r#"
+        UPDATE watched_folders
+        SET last_scan_at = ?1,
+            last_error = ?2,
+            imported_count = ?3,
+            failed_count = ?4,
+            duplicate_count = ?5,
+            updated_at = ?1
+        WHERE id = ?6
+        "#,
+        params![
+            Utc::now().to_rfc3339(),
+            last_error,
+            imported_count,
+            failed_count,
+            duplicate_count,
+            folder_id
+        ],
+    )?;
+    if updated == 0 {
+        return Err(AppError::InvalidRequest(
+            "Watched folder was not found".to_string(),
+        ));
+    }
+    get_watched_folder(conn, folder_id)
 }
 
 fn insert_inbox_item(
@@ -1258,6 +1401,21 @@ fn row_to_import_metadata(row: &rusqlite::Row<'_>) -> rusqlite::Result<ImportMet
     })
 }
 
+fn row_to_watched_folder(row: &rusqlite::Row<'_>) -> rusqlite::Result<WatchedFolder> {
+    Ok(WatchedFolder {
+        id: row.get(0)?,
+        path: row.get(1)?,
+        enabled: row.get(2)?,
+        last_scan_at: row.get(3)?,
+        last_error: row.get(4)?,
+        imported_count: row.get(5)?,
+        failed_count: row.get(6)?,
+        duplicate_count: row.get(7)?,
+        created_at: row.get(8)?,
+        updated_at: row.get(9)?,
+    })
+}
+
 fn parse_source_type(value: &str) -> SourceType {
     match value {
         "clipboard" => SourceType::Clipboard,
@@ -1412,6 +1570,20 @@ mod tests {
 
         assert_eq!(found.item_id, item.id);
         assert_eq!(found.file_name.as_deref(), Some("report.txt"));
+    }
+
+    #[test]
+    fn watched_folder_round_trip_and_unique_path() {
+        let conn = setup_test_db();
+        let folder = insert_watched_folder(&conn, "C:/Users/PC/Inbox").unwrap();
+        assert!(folder.enabled);
+
+        let duplicate = insert_watched_folder(&conn, "C:/Users/PC/Inbox").unwrap();
+        assert_eq!(duplicate.id, folder.id);
+
+        update_watched_folder_enabled(&conn, &folder.id, false).unwrap();
+        let folders = list_watched_folders(&conn).unwrap();
+        assert!(!folders[0].enabled);
     }
 
     #[test]

@@ -144,6 +144,53 @@ export interface FolderIngestResult {
   failedCount: number;
 }
 
+export interface BackendWatchedFolder {
+  id: string;
+  path: string;
+  enabled: boolean;
+  last_scan_at: string | null;
+  last_error: string | null;
+  imported_count: number;
+  failed_count: number;
+  duplicate_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WatchedFolder {
+  id: string;
+  path: string;
+  enabled: boolean;
+  lastScanAt: string | null;
+  lastError: string | null;
+  importedCount: number;
+  failedCount: number;
+  duplicateCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BackendWatchedFolderScanResult {
+  folder: BackendWatchedFolder;
+  items: BackendInboxItem[];
+  imported_count: number;
+  failed_count: number;
+  duplicate_count: number;
+}
+
+export interface WatchedFolderScanResult {
+  folder: WatchedFolder;
+  items: InboxItem[];
+  importedCount: number;
+  failedCount: number;
+  duplicateCount: number;
+}
+
+export interface UpdateWatchedFolderInput {
+  folderId: string;
+  enabled: boolean;
+}
+
 export interface BackendProcessingBatchResult {
   processed_count: number;
   failed_count: number;

@@ -96,6 +96,29 @@ pub struct ImportMetadata {
     pub duplicate_of_item_id: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WatchedFolder {
+    pub id: String,
+    pub path: String,
+    pub enabled: bool,
+    pub last_scan_at: Option<String>,
+    pub last_error: Option<String>,
+    pub imported_count: i64,
+    pub failed_count: i64,
+    pub duplicate_count: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WatchedFolderScanResult {
+    pub folder: WatchedFolder,
+    pub items: Vec<InboxItem>,
+    pub imported_count: i64,
+    pub failed_count: i64,
+    pub duplicate_count: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HydratedInboxItem {
     #[serde(flatten)]

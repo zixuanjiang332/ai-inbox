@@ -3,7 +3,7 @@ use crate::errors::{AppError, AppResult};
 use crate::models::{
     AppSettings, AssistantActionRequest, AssistantActionResponse, CreateTextItem, DueReminder,
     HydratedInboxItem, ImportMetadata, InboxItem, ProviderTestRequest, ProviderTestResult,
-    ReminderRecord, TodoRecord,
+    ReminderRecord, TodoRecord, WatchedFolder, WatchedFolderScanResult,
 };
 use crate::processor;
 use rusqlite::Connection;
@@ -78,6 +78,117 @@ pub fn list_import_metadata_in_state(
 ) -> AppResult<Vec<ImportMetadata>> {
     let conn = lock_conn(state)?;
     db::list_import_metadata(&conn, &item_id)
+}
+
+pub fn list_watched_folders_in_state(state: &AppState) -> AppResult<Vec<WatchedFolder>> {
+    let conn = lock_conn(state)?;
+    db::list_watched_folders(&conn)
+}
+
+pub fn add_watched_folder_in_state(state: &AppState, path: String) -> AppResult<WatchedFolder> {
+    let folder = crate::watchers::normalize_watch_path(&path).map_err(AppError::InvalidRequest)?;
+    let conn = lock_conn(state)?;
+    db::insert_watched_folder(&conn, &folder.display().to_string())
+}
+
+pub fn update_watched_folder_in_state(
+    state: &AppState,
+    folder_id: String,
+    enabled: bool,
+) -> AppResult<WatchedFolder> {
+    let conn = lock_conn(state)?;
+    db::update_watched_folder(&conn, &folder_id, enabled)
+}
+
+pub fn remove_watched_folder_in_state(state: &AppState, folder_id: String) -> AppResult<()> {
+    let conn = lock_conn(state)?;
+    db::remove_watched_folder(&conn, &folder_id)
+}
+
+pub fn scan_watched_folder_in_state(
+    state: &AppState,
+    folder_id: String,
+) -> AppResult<WatchedFolderScanResult> {
+    let folder = {
+        let conn = lock_conn(state)?;
+        db::get_watched_folder(&conn, &folder_id)?
+    };
+
+    let files = match crate::watchers::scan_folder_once(Path::new(&folder.path)) {
+        Ok(files) => files,
+        Err(error) => {
+            let message = folder_scan_io_error_message(&error);
+            if let Ok(conn) = lock_conn(state) {
+                let _ = db::record_watched_folder_scan(&conn, &folder.id, 0, 0, 0, Some(&message));
+            }
+            return Err(AppError::InvalidRequest(message));
+        }
+    };
+
+    let mut items = Vec::new();
+    let mut failed_count = 0_i64;
+    let mut duplicate_count = 0_i64;
+
+    for file in files {
+        let candidate = match crate::watch_runtime::prepare_import_candidate(&file) {
+            Ok(candidate) => candidate,
+            Err(_) => {
+                failed_count += 1;
+                continue;
+            }
+        };
+
+        let imported = {
+            let conn = lock_conn(state)?;
+            crate::watch_runtime::import_prepared_candidate(&conn, candidate)
+        };
+
+        match imported {
+            Ok(result) => {
+                if let Some(item) = result.item {
+                    items.push(item);
+                } else {
+                    let _duplicate_of_item_id = result.duplicate_of_item_id;
+                    duplicate_count += 1;
+                }
+            }
+            Err(_) => failed_count += 1,
+        }
+    }
+
+    let imported_count = i64::try_from(items.len()).unwrap_or(i64::MAX);
+    let folder = {
+        let conn = lock_conn(state)?;
+        db::record_watched_folder_scan(
+            &conn,
+            &folder.id,
+            imported_count,
+            failed_count,
+            duplicate_count,
+            None,
+        )?
+    };
+
+    Ok(WatchedFolderScanResult {
+        folder,
+        items,
+        imported_count,
+        failed_count,
+        duplicate_count,
+    })
+}
+
+pub fn scan_all_watched_folders_in_state(
+    state: &AppState,
+) -> AppResult<Vec<WatchedFolderScanResult>> {
+    let folders = list_watched_folders_in_state(state)?;
+    let mut results = Vec::new();
+    for folder in folders.into_iter().filter(|folder| folder.enabled) {
+        if let Ok(result) = scan_watched_folder_in_state(state, folder.id) {
+            results.push(result);
+        }
+    }
+    Ok(results)
 }
 
 pub fn search_items_in_state(state: &AppState, query: String) -> AppResult<Vec<HydratedInboxItem>> {
@@ -433,6 +544,51 @@ pub fn list_import_metadata(
     item_id: String,
 ) -> Result<Vec<ImportMetadata>, String> {
     list_import_metadata_in_state(&state, item_id).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn list_watched_folders(state: State<'_, AppState>) -> Result<Vec<WatchedFolder>, String> {
+    list_watched_folders_in_state(&state).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn add_watched_folder(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<WatchedFolder, String> {
+    add_watched_folder_in_state(&state, path).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn update_watched_folder(
+    state: State<'_, AppState>,
+    folder_id: String,
+    enabled: bool,
+) -> Result<WatchedFolder, String> {
+    update_watched_folder_in_state(&state, folder_id, enabled)
+        .map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn remove_watched_folder(state: State<'_, AppState>, folder_id: String) -> Result<(), String> {
+    remove_watched_folder_in_state(&state, folder_id)
+        .map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn scan_watched_folder(
+    state: State<'_, AppState>,
+    folder_id: String,
+) -> Result<WatchedFolderScanResult, String> {
+    scan_watched_folder_in_state(&state, folder_id)
+        .map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn scan_all_watched_folders(
+    state: State<'_, AppState>,
+) -> Result<Vec<WatchedFolderScanResult>, String> {
+    scan_all_watched_folders_in_state(&state).map_err(|error| error.user_message().to_string())
 }
 
 #[tauri::command]
@@ -833,6 +989,55 @@ mod tests {
         assert_eq!(list_items_in_state(&state).unwrap().len(), 1);
 
         std::fs::remove_file(file_path).unwrap();
+    }
+
+    #[test]
+    fn watched_folder_command_helpers_round_trip() {
+        let state = test_state();
+
+        let folder = add_watched_folder_in_state(&state, "C:/Users/PC/Inbox".to_string()).unwrap();
+        assert!(folder.enabled);
+
+        let updated = update_watched_folder_in_state(&state, folder.id.clone(), false).unwrap();
+        assert!(!updated.enabled);
+
+        let folders = list_watched_folders_in_state(&state).unwrap();
+        assert_eq!(folders.len(), 1);
+        assert_eq!(folders[0].id, folder.id);
+
+        remove_watched_folder_in_state(&state, folder.id.clone()).unwrap();
+        assert!(list_watched_folders_in_state(&state).unwrap().is_empty());
+    }
+
+    #[test]
+    fn watched_folder_scan_preserves_partial_success_and_dedupes() {
+        let state = test_state();
+        let dir = std::env::temp_dir().join(format!(
+            "ai-inbox-watch-command-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = dir.join("first.txt");
+        let duplicate = dir.join("duplicate.txt");
+        std::fs::write(&first, "same text").unwrap();
+        std::fs::write(&duplicate, "same text").unwrap();
+
+        let folder = add_watched_folder_in_state(&state, dir.display().to_string()).unwrap();
+        let result = scan_watched_folder_in_state(&state, folder.id.clone()).unwrap();
+
+        assert_eq!(result.imported_count, 1);
+        assert_eq!(result.duplicate_count, 1);
+        assert_eq!(result.failed_count, 0);
+        assert_eq!(result.items.len(), 1);
+        assert_eq!(list_items_in_state(&state).unwrap().len(), 1);
+
+        std::fs::remove_file(first).unwrap();
+        std::fs::remove_file(duplicate).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

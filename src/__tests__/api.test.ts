@@ -1,25 +1,31 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  addWatchedFolder,
   createFileItem,
   createReminder,
   fromBackendHydratedItem,
   getSettings,
   ingestFolderOnce,
+  listWatchedFolders,
   listImportMetadata,
   listDueReminders,
   listHydratedItems,
   markReminderSent,
   previewNotification,
   processAllPending,
+  removeWatchedFolder,
   processHydratedItem,
   retryFailedItems,
   runAssistantAction,
   searchItems,
   saveSettings,
+  scanAllWatchedFolders,
+  scanWatchedFolder,
   testProvider,
   updateItem,
   updateTodo,
+  updateWatchedFolder,
   validateWatchFolder,
 } from "../lib/api";
 import type { BackendHydratedInboxItem, BackendInboxItem } from "../lib/types";
@@ -121,6 +127,97 @@ describe("ingestFolderOnce", () => {
         },
       ],
     });
+  });
+});
+
+describe("persisted watched folders", () => {
+  const backendFolder = {
+    id: "folder-1",
+    path: "C:/Users/PC/Inbox",
+    enabled: true,
+    last_scan_at: "2026-05-07T10:00:00Z",
+    last_error: null,
+    imported_count: 2,
+    failed_count: 1,
+    duplicate_count: 3,
+    created_at: "2026-05-07T09:00:00Z",
+    updated_at: "2026-05-07T10:00:00Z",
+  };
+
+  it("maps watched folder CRUD commands", async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce([backendFolder])
+      .mockResolvedValueOnce(backendFolder)
+      .mockResolvedValueOnce({ ...backendFolder, enabled: false })
+      .mockResolvedValueOnce(undefined);
+
+    await expect(listWatchedFolders()).resolves.toEqual([
+      expect.objectContaining({
+        id: "folder-1",
+        lastScanAt: "2026-05-07T10:00:00Z",
+        duplicateCount: 3,
+      }),
+    ]);
+    expect(invoke).toHaveBeenCalledWith("list_watched_folders");
+
+    await expect(addWatchedFolder("C:/Users/PC/Inbox")).resolves.toMatchObject({
+      id: "folder-1",
+    });
+    expect(invoke).toHaveBeenCalledWith("add_watched_folder", { path: "C:/Users/PC/Inbox" });
+
+    await expect(
+      updateWatchedFolder({ folderId: "folder-1", enabled: false }),
+    ).resolves.toMatchObject({ enabled: false });
+    expect(invoke).toHaveBeenCalledWith("update_watched_folder", {
+      folderId: "folder-1",
+      enabled: false,
+    });
+
+    await removeWatchedFolder("folder-1");
+    expect(invoke).toHaveBeenCalledWith("remove_watched_folder", { folderId: "folder-1" });
+  });
+
+  it("maps watched folder scan commands", async () => {
+    const backendItem: BackendInboxItem = {
+      id: "file-1",
+      source_type: "file",
+      source_label: "message.txt",
+      title: "message.txt",
+      summary: "Imported file",
+      extracted_text: "hello",
+      original_text: "",
+      file_path: "C:/tmp/message.txt",
+      created_at: "2026-05-06T12:00:00Z",
+      updated_at: "2026-05-06T12:00:00Z",
+      status: "pending",
+      importance: "normal",
+      error_message: null,
+      archived_at: null,
+      deleted_at: null,
+      processed_at: null,
+      processing_attempts: 0,
+      last_processed_at: null,
+    };
+    const scanResult = {
+      folder: backendFolder,
+      items: [backendItem],
+      imported_count: 1,
+      failed_count: 0,
+      duplicate_count: 1,
+    };
+    vi.mocked(invoke).mockResolvedValueOnce(scanResult).mockResolvedValueOnce([scanResult]);
+
+    await expect(scanWatchedFolder("folder-1")).resolves.toMatchObject({
+      importedCount: 1,
+      duplicateCount: 1,
+      items: [{ id: "file-1", filePath: "C:/tmp/message.txt" }],
+    });
+    expect(invoke).toHaveBeenCalledWith("scan_watched_folder", { folderId: "folder-1" });
+
+    await expect(scanAllWatchedFolders()).resolves.toEqual([
+      expect.objectContaining({ importedCount: 1 }),
+    ]);
+    expect(invoke).toHaveBeenCalledWith("scan_all_watched_folders");
   });
 });
 

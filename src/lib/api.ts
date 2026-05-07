@@ -14,6 +14,8 @@ import type {
   BackendProcessingBatchResult,
   BackendProviderTestRequest,
   BackendProviderTestResult,
+  BackendWatchedFolder,
+  BackendWatchedFolderScanResult,
   CreateReminderInput,
   CreateTextItemRequest,
   DueReminder,
@@ -26,6 +28,9 @@ import type {
   Reminder,
   Todo,
   UpdateItemInput,
+  UpdateWatchedFolderInput,
+  WatchedFolder,
+  WatchedFolderScanResult,
 } from "./types";
 
 interface BackendCreateTextItemRequest {
@@ -151,6 +156,33 @@ function fromBackendImportMetadata(metadata: BackendImportMetadata): ImportMetad
   };
 }
 
+function fromBackendWatchedFolder(folder: BackendWatchedFolder): WatchedFolder {
+  return {
+    id: folder.id,
+    path: folder.path,
+    enabled: folder.enabled,
+    lastScanAt: folder.last_scan_at,
+    lastError: folder.last_error,
+    importedCount: folder.imported_count,
+    failedCount: folder.failed_count,
+    duplicateCount: folder.duplicate_count,
+    createdAt: folder.created_at,
+    updatedAt: folder.updated_at,
+  };
+}
+
+function fromBackendWatchedFolderScanResult(
+  result: BackendWatchedFolderScanResult,
+): WatchedFolderScanResult {
+  return {
+    folder: fromBackendWatchedFolder(result.folder),
+    items: result.items.map(fromBackendItem),
+    importedCount: result.imported_count,
+    failedCount: result.failed_count,
+    duplicateCount: result.duplicate_count,
+  };
+}
+
 function toBackendSettings(settings: AppSettings): BackendAppSettings {
   return {
     provider_mode: settings.providerMode,
@@ -217,6 +249,40 @@ export async function ingestFolderOnce(path: string): Promise<FolderIngestResult
 export async function listImportMetadata(itemId: string): Promise<ImportMetadata[]> {
   const metadata = await invoke<BackendImportMetadata[]>("list_import_metadata", { itemId });
   return metadata.map(fromBackendImportMetadata);
+}
+
+export async function listWatchedFolders(): Promise<WatchedFolder[]> {
+  const folders = await invoke<BackendWatchedFolder[]>("list_watched_folders");
+  return folders.map(fromBackendWatchedFolder);
+}
+
+export async function addWatchedFolder(path: string): Promise<WatchedFolder> {
+  const folder = await invoke<BackendWatchedFolder>("add_watched_folder", { path });
+  return fromBackendWatchedFolder(folder);
+}
+
+export async function updateWatchedFolder(
+  input: UpdateWatchedFolderInput,
+): Promise<WatchedFolder> {
+  const folder = await invoke<BackendWatchedFolder>("update_watched_folder", {
+    folderId: input.folderId,
+    enabled: input.enabled,
+  });
+  return fromBackendWatchedFolder(folder);
+}
+
+export async function removeWatchedFolder(folderId: string): Promise<void> {
+  await invoke("remove_watched_folder", { folderId });
+}
+
+export async function scanWatchedFolder(folderId: string): Promise<WatchedFolderScanResult> {
+  const result = await invoke<BackendWatchedFolderScanResult>("scan_watched_folder", { folderId });
+  return fromBackendWatchedFolderScanResult(result);
+}
+
+export async function scanAllWatchedFolders(): Promise<WatchedFolderScanResult[]> {
+  const results = await invoke<BackendWatchedFolderScanResult[]>("scan_all_watched_folders");
+  return results.map(fromBackendWatchedFolderScanResult);
 }
 
 export async function previewNotification(title: string, body: string): Promise<void> {

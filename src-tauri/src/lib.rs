@@ -7,6 +7,7 @@ mod processor;
 mod provider_runtime;
 mod providers;
 mod reminders;
+mod watch_runtime;
 mod watchers;
 
 use commands::AppState;
@@ -147,6 +148,12 @@ pub fn run() {
             commands::list_items,
             commands::list_hydrated_items,
             commands::list_import_metadata,
+            commands::list_watched_folders,
+            commands::add_watched_folder,
+            commands::update_watched_folder,
+            commands::remove_watched_folder,
+            commands::scan_watched_folder,
+            commands::scan_all_watched_folders,
             commands::search_items,
             commands::process_item,
             commands::process_hydrated_item,
