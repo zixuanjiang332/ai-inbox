@@ -11,6 +11,8 @@ interface SearchViewProps {
   onOpenItem?: (itemId: string) => void;
   onArchiveItem?: (itemId: string) => Promise<void> | void;
   onDeleteItem?: (itemId: string) => Promise<void> | void;
+  isItemSelected?: (itemId: string) => boolean;
+  onToggleSelected?: (itemId: string) => void;
 }
 
 function searchableText(item: InboxItem): string {
@@ -36,6 +38,8 @@ export default function SearchView({
   onOpenItem,
   onArchiveItem,
   onDeleteItem,
+  isItemSelected,
+  onToggleSelected,
 }: SearchViewProps) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
@@ -154,6 +158,9 @@ export default function SearchView({
               onOpenItem={onOpenItem}
               onArchiveItem={onArchiveItem}
               onDeleteItem={onDeleteItem}
+              selectable={Boolean(onToggleSelected)}
+              selected={isItemSelected?.(item.id) ?? false}
+              onToggleSelected={onToggleSelected}
             />
           ))}
         </div>

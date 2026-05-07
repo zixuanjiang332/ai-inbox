@@ -21,6 +21,8 @@ interface InboxViewProps {
   onOpenItem?: (itemId: string) => void;
   onArchiveItem?: (itemId: string) => Promise<void> | void;
   onDeleteItem?: (itemId: string) => Promise<void> | void;
+  isItemSelected?: (itemId: string) => boolean;
+  onToggleSelected?: (itemId: string) => void;
 }
 
 export default function InboxView({
@@ -35,6 +37,8 @@ export default function InboxView({
   onOpenItem,
   onArchiveItem,
   onDeleteItem,
+  isItemSelected,
+  onToggleSelected,
 }: InboxViewProps) {
   const { t } = useI18n();
 
@@ -67,6 +71,9 @@ export default function InboxView({
             onOpenItem={onOpenItem}
             onArchiveItem={onArchiveItem}
             onDeleteItem={onDeleteItem}
+            selectable={Boolean(onToggleSelected)}
+            selected={isItemSelected?.(item.id) ?? false}
+            onToggleSelected={onToggleSelected}
           />
         ))}
       </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useInboxData } from "./app/useInboxData";
 import { useProcessingQueue } from "./app/useProcessingQueue";
 import { useReminderLoop } from "./app/useReminderLoop";
+import { useSelection } from "./app/useSelection";
 import InboxView from "./components/InboxView";
 import PendingView from "./components/PendingView";
 import SearchView from "./components/SearchView";
@@ -10,6 +11,7 @@ import Sidebar from "./components/Sidebar";
 import TodayView from "./components/TodayView";
 import ItemDetailPanel from "./components/ItemDetailPanel";
 import CommandCenter from "./components/CommandCenter";
+import SelectionBar from "./components/SelectionBar";
 import ToastHost from "./components/ToastHost";
 import { Alert } from "./components/ui";
 import type { MessageKey } from "./i18n/messages";
@@ -94,6 +96,7 @@ export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [queuedProcessingIds, setQueuedProcessingIds] = useState<Set<string>>(() => new Set());
+  const selection = useSelection();
   const { processItems, retryFailed } = useProcessingQueue({ setItems, setError });
   useReminderLoop({ enabled: true, setError });
 
@@ -253,6 +256,7 @@ export default function App() {
     try {
       await archiveItem(itemId);
       setItems((current) => current.filter((item) => item.id !== itemId));
+      selection.clearSelection();
       setNotice(t("toast.archived"));
       if (selectedItemId === itemId) {
         setSelectedItemId(null);
@@ -267,6 +271,7 @@ export default function App() {
     try {
       await deleteItem(itemId);
       setItems((current) => current.filter((item) => item.id !== itemId));
+      selection.clearSelection();
       setNotice(t("toast.deleted"));
       if (selectedItemId === itemId) {
         setSelectedItemId(null);
@@ -280,12 +285,34 @@ export default function App() {
   const activeViewSubtitle = t(viewSubtitleKeys[activeView]);
   const selectedItem = items.find((item) => item.id === selectedItemId) ?? null;
   const visibleError = error ?? loadError;
+  const failedSelectedCount = items.filter(
+    (item) => selection.selectedIds.includes(item.id) && item.status === "failed",
+  ).length;
   const itemActionProps = {
     onToggleTodo: handleToggleTodo,
     onOpenItem: setSelectedItemId,
     onArchiveItem: handleArchiveItem,
     onDeleteItem: handleDeleteItem,
+    isItemSelected: selection.isSelected,
+    onToggleSelected: selection.toggleSelected,
   };
+
+  async function handleArchiveSelected() {
+    const ids = [...selection.selectedIds];
+    for (const itemId of ids) {
+      await handleArchiveItem(itemId);
+    }
+    selection.clearSelection();
+  }
+
+  async function handleRetrySelectedFailed() {
+    const failedItems = items.filter(
+      (item) => selection.selectedIds.includes(item.id) && item.status === "failed",
+    );
+    if (failedItems.length > 0) {
+      await processItems(failedItems);
+    }
+  }
 
   return (
     <main className="app-shell">
@@ -305,6 +332,14 @@ export default function App() {
             {visibleError}
           </Alert>
         )}
+        <SelectionBar
+          selectedCount={selection.selectedCount}
+          failedSelectedCount={failedSelectedCount}
+          onClear={selection.clearSelection}
+          onRunCommand={() => setCommandOpen(true)}
+          onArchiveSelected={handleArchiveSelected}
+          onRetrySelectedFailed={handleRetrySelectedFailed}
+        />
         {activeView === "inbox" && (
           <InboxView
             items={items}
@@ -352,6 +387,7 @@ export default function App() {
         <CommandCenter
           open={commandOpen}
           items={items}
+          selectedItemIds={selection.selectedIds}
           onClose={() => setCommandOpen(false)}
         />
         <ToastHost message={notice} />

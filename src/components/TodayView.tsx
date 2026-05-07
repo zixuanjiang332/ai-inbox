@@ -11,6 +11,8 @@ interface TodayViewProps {
   onOpenItem?: (itemId: string) => void;
   onArchiveItem?: (itemId: string) => Promise<void> | void;
   onDeleteItem?: (itemId: string) => Promise<void> | void;
+  isItemSelected?: (itemId: string) => boolean;
+  onToggleSelected?: (itemId: string) => void;
 }
 
 export default function TodayView({
@@ -20,6 +22,8 @@ export default function TodayView({
   onOpenItem,
   onArchiveItem,
   onDeleteItem,
+  isItemSelected,
+  onToggleSelected,
 }: TodayViewProps) {
   const { t } = useI18n();
   const openTodos = useMemo(
@@ -82,6 +86,9 @@ export default function TodayView({
               onOpenItem={onOpenItem}
               onArchiveItem={onArchiveItem}
               onDeleteItem={onDeleteItem}
+              selectable={Boolean(onToggleSelected)}
+              selected={isItemSelected?.(item.id) ?? false}
+              onToggleSelected={onToggleSelected}
             />
           ))}
         </div>

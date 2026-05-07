@@ -208,6 +208,26 @@ select {
   gap: 16px;
 }
 
+.item-card-selected {
+  border-color: rgb(13 148 136 / 58%);
+  box-shadow: 0 18px 44px rgb(13 148 136 / 13%);
+}
+
+.item-card-title-row {
+  display: flex;
+  gap: 10px;
+  align-items: start;
+  min-width: 0;
+}
+
+.item-select-checkbox {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
 .item-card h2 {
   margin: 0;
   font-size: 18px;
@@ -305,6 +325,29 @@ select {
   color: #991b1b;
   margin-bottom: 12px;
   padding: 10px 12px;
+}
+
+.selection-bar {
+  position: sticky;
+  top: 84px;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  border: 1px solid rgb(13 148 136 / 28%);
+  border-radius: 8px;
+  background: rgb(255 255 255 / 94%);
+  padding: 10px 12px;
+  box-shadow: 0 14px 34px rgb(15 23 42 / 9%);
+}
+
+.selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
 }
 
 .summary-band {
@@ -653,7 +696,9 @@ select {
 }
 
 .command-center {
-  width: min(720px, calc(100vw - 40px));
+  width: min(860px, calc(100vw - 40px));
+  max-height: calc(100vh - 12vh);
+  overflow: auto;
   border-color: #164e63;
   background:
     linear-gradient(#ffffff, #ffffff) padding-box,
@@ -668,8 +713,71 @@ select {
   gap: 12px;
 }
 
+.command-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
 .command-actions {
   grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.command-chip-row,
+.command-proposals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.command-result-card {
+  background: #f8fafc;
+}
+
+.command-result-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+}
+
+.command-result-header h3,
+.command-result-header p {
+  margin: 0;
+}
+
+.command-result-header p {
+  margin-top: 6px;
+  color: var(--foreground);
+  white-space: pre-wrap;
+}
+
+.command-history {
+  display: grid;
+  gap: 8px;
+}
+
+.command-history h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.command-history-row {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--foreground);
+  cursor: pointer;
+  padding: 8px 10px;
+  text-align: left;
+}
+
+.command-history-row span {
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .command-result {
@@ -752,6 +860,7 @@ select {
   }
 
   .pending-actions,
+  .selection-bar,
   .settings-section-header {
     align-items: stretch;
     flex-direction: column;
@@ -1485,6 +1594,7 @@ body {
   }
 
   .command-actions,
+  .command-grid,
   .capture-actions {
     grid-template-columns: 1fr;
   }

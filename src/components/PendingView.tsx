@@ -13,6 +13,8 @@ interface PendingViewProps {
   onOpenItem?: (itemId: string) => void;
   onArchiveItem?: (itemId: string) => Promise<void> | void;
   onDeleteItem?: (itemId: string) => Promise<void> | void;
+  isItemSelected?: (itemId: string) => boolean;
+  onToggleSelected?: (itemId: string) => void;
 }
 
 export default function PendingView({
@@ -24,6 +26,8 @@ export default function PendingView({
   onOpenItem,
   onArchiveItem,
   onDeleteItem,
+  isItemSelected,
+  onToggleSelected,
 }: PendingViewProps) {
   const { t } = useI18n();
   const [retryingId, setRetryingId] = useState<string | null>(null);
@@ -105,6 +109,9 @@ export default function PendingView({
                 onOpenItem={onOpenItem}
                 onArchiveItem={onArchiveItem}
                 onDeleteItem={onDeleteItem}
+                selectable={Boolean(onToggleSelected)}
+                selected={isItemSelected?.(item.id) ?? false}
+                onToggleSelected={onToggleSelected}
               />
               <div className="pending-actions">
                 <div className="pending-meta">

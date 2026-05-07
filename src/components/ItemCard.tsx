@@ -32,6 +32,9 @@ interface ItemCardProps {
   onOpenItem?: (itemId: string) => void;
   onArchiveItem?: (itemId: string) => Promise<void> | void;
   onDeleteItem?: (itemId: string) => Promise<void> | void;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelected?: (itemId: string) => void;
 }
 
 function hasCatch(value: unknown): value is Promise<void> {
@@ -64,17 +67,32 @@ export default function ItemCard({
   onOpenItem,
   onArchiveItem,
   onDeleteItem,
+  selectable = false,
+  selected = false,
+  onToggleSelected,
 }: ItemCardProps) {
   const { t } = useI18n();
   const sourceLabelKey = sourceLabelKeys[item.sourceType];
   const sourceLabel = sourceLabelKey ? t(sourceLabelKey) : item.sourceLabel;
+  const displayTitle = item.title || t("item.untitled");
 
   return (
-    <article className="item-card">
+    <article className={selected ? "item-card item-card-selected" : "item-card"}>
       <div className="item-card-header">
-        <div>
-          <h2>{item.title || t("item.untitled")}</h2>
-          <p>{sourceLabel}</p>
+        <div className="item-card-title-row">
+          {selectable ? (
+            <input
+              type="checkbox"
+              className="item-select-checkbox"
+              checked={selected}
+              aria-label={t("selection.selectItem", { title: displayTitle })}
+              onChange={() => onToggleSelected?.(item.id)}
+            />
+          ) : null}
+          <div>
+            <h2>{displayTitle}</h2>
+            <p>{sourceLabel}</p>
+          </div>
         </div>
         <StatusPill status={item.status} />
       </div>
