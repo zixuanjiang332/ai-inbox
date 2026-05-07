@@ -644,7 +644,7 @@ mod tests {
     }
 
     #[test]
-    fn test_provider_uses_saved_settings_and_session_key() {
+    fn test_provider_allows_ollama_without_session_key() {
         let state = test_state();
         save_settings_in_state(
             &state,
@@ -661,6 +661,33 @@ mod tests {
         let result = test_provider_in_state(&state, ProviderTestRequest { api_key: None }).unwrap();
 
         assert_eq!(result.mode, ProviderMode::Ollama);
+    }
+
+    #[test]
+    fn test_provider_uses_openai_compatible_session_key() {
+        let state = test_state();
+        save_settings_in_state(
+            &state,
+            AppSettings {
+                provider_mode: ProviderMode::OpenAiCompatible,
+                base_url: Some("https://api.example.com/v1".to_string()),
+                model: Some("gpt-4o-mini".to_string()),
+                local_only: false,
+                send_for_enrichment: true,
+            },
+        )
+        .unwrap();
+
+        let result = test_provider_in_state(
+            &state,
+            ProviderTestRequest {
+                api_key: Some("session-key".to_string()),
+            },
+        )
+        .unwrap();
+
+        assert_eq!(result.mode, ProviderMode::OpenAiCompatible);
+        assert_eq!(result.status, "validated");
     }
 
     #[test]

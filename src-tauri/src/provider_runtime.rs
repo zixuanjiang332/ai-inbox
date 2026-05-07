@@ -42,16 +42,22 @@ pub fn test_provider_config(
     api_key: Option<&str>,
 ) -> AppResult<ProviderTestResult> {
     let config = resolve_provider_execution(settings, api_key)?;
-    let message = match config.mode {
-        ProviderMode::Basic => "Using local basic provider.".to_string(),
-        _ => format!(
-            "Connected to {}.",
-            config.model.as_deref().unwrap_or("configured provider")
+    let (status, message) = match config.mode {
+        ProviderMode::Basic => (
+            "success".to_string(),
+            "Using local basic provider.".to_string(),
+        ),
+        _ => (
+            "validated".to_string(),
+            format!(
+                "Configuration validated locally for {}.",
+                config.model.as_deref().unwrap_or("configured provider")
+            ),
         ),
     };
 
     Ok(ProviderTestResult {
-        status: "success".to_string(),
+        status,
         mode: config.mode,
         model: config.model,
         message,
@@ -104,5 +110,24 @@ mod tests {
         let result = test_provider_config(&AppSettings::default(), None).unwrap();
         assert_eq!(result.status, "success");
         assert_eq!(result.mode, ProviderMode::Basic);
+    }
+
+    #[test]
+    fn provider_test_reports_local_validation_not_connection() {
+        let settings = AppSettings {
+            provider_mode: ProviderMode::OpenAiCompatible,
+            base_url: Some("https://api.example.com/v1".to_string()),
+            model: Some("gpt-4o-mini".to_string()),
+            local_only: false,
+            send_for_enrichment: true,
+        };
+
+        let result = test_provider_config(&settings, Some("key")).unwrap();
+
+        assert_eq!(result.status, "validated");
+        assert_eq!(
+            result.message,
+            "Configuration validated locally for gpt-4o-mini."
+        );
     }
 }

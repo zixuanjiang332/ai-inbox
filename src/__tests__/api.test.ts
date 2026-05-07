@@ -411,14 +411,14 @@ describe("hydrated items", () => {
 
   it("invokes provider test with a session api key", async () => {
     vi.mocked(invoke).mockResolvedValue({
-      status: "success",
+      status: "validated",
       mode: "open_ai_compatible",
       model: "gpt-4o-mini",
-      message: "Connected to gpt-4o-mini.",
+      message: "Configuration validated locally for gpt-4o-mini.",
     });
 
     await expect(testProvider({ apiKey: "session-key" })).resolves.toMatchObject({
-      status: "success",
+      status: "validated",
       model: "gpt-4o-mini",
     });
     expect(invoke).toHaveBeenCalledWith("test_provider", {
