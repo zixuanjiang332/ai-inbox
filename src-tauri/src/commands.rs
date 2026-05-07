@@ -153,8 +153,9 @@ pub fn ingest_files_once_in_state(state: &AppState, files: Vec<PathBuf>) -> Fold
 }
 
 pub fn process_item_in_state(state: &AppState, item_id: String) -> AppResult<InboxItem> {
-    let item = mark_processing_and_get_item(state, &item_id)?;
-    let enrichment = enrich_extracted_text(&item.extracted_text);
+    let (item, settings) = mark_processing_get_item_and_settings(state, &item_id)?;
+    let config = crate::provider_runtime::resolve_background_processing_provider(&settings);
+    let enrichment = enrich_extracted_text(&item.extracted_text, &config);
     apply_enrichment_and_get_item(state, &item_id, &enrichment)
 }
 
@@ -336,11 +337,16 @@ fn truncate_summary(text: &str) -> String {
     }
 }
 
-fn mark_processing_and_get_item(state: &AppState, item_id: &str) -> AppResult<InboxItem> {
-    let result = (|| {
+fn mark_processing_get_item_and_settings(
+    state: &AppState,
+    item_id: &str,
+) -> AppResult<(InboxItem, AppSettings)> {
+    let result: AppResult<(InboxItem, AppSettings)> = (|| {
         let conn = lock_conn(state)?;
         db::mark_item_processing(&conn, item_id)?;
-        db::get_item(&conn, item_id)
+        let item = db::get_item(&conn, item_id)?;
+        let settings = db::get_app_settings(&conn)?;
+        Ok((item, settings))
     })();
 
     if let Err(error) = &result {
@@ -350,9 +356,11 @@ fn mark_processing_and_get_item(state: &AppState, item_id: &str) -> AppResult<In
     result
 }
 
-fn enrich_extracted_text(text: &str) -> crate::models::Enrichment {
-    let config = crate::providers::default_provider_config();
-    crate::providers::enrich_with_provider_blocking(&config, text, None)
+fn enrich_extracted_text(
+    text: &str,
+    config: &crate::models::ProviderConfig,
+) -> crate::models::Enrichment {
+    crate::providers::enrich_with_provider_blocking(config, text, None)
         .unwrap_or_else(|_| processor::enrich_with_local_rules(text))
 }
 
@@ -585,6 +593,14 @@ mod tests {
         }
     }
 
+    fn sample_create_text_item(text: &str) -> CreateTextItem {
+        CreateTextItem {
+            text: text.to_string(),
+            source_type: SourceType::ManualText,
+            source_label: Some("Manual".to_string()),
+        }
+    }
+
     #[test]
     fn command_helpers_create_and_list_items() {
         let conn = Connection::open_in_memory().unwrap();
@@ -636,8 +652,50 @@ mod tests {
     }
 
     #[test]
+    fn processing_uses_local_rules_when_local_only_is_enabled() {
+        let state = test_state();
+        let item = create_text_item_in_state(&state, sample_create_text_item("明天提醒我提交发票"))
+            .unwrap();
+
+        save_settings_in_state(&state, AppSettings::default()).unwrap();
+        let processed = process_hydrated_item_in_state(&state, item.id).unwrap();
+
+        assert_eq!(processed.item.status, "processed");
+        assert!(processed
+            .todos
+            .iter()
+            .any(|todo| todo.text.contains("提交发票")));
+    }
+
+    #[test]
+    fn processing_does_not_send_without_explicit_consent() {
+        let state = test_state();
+        save_settings_in_state(
+            &state,
+            AppSettings {
+                provider_mode: ProviderMode::OpenAiCompatible,
+                base_url: Some("https://api.example.com/v1".to_string()),
+                model: Some("gpt-4o-mini".to_string()),
+                local_only: false,
+                send_for_enrichment: false,
+            },
+        )
+        .unwrap();
+
+        let item = create_text_item_in_state(&state, sample_create_text_item("hello")).unwrap();
+        let settings = get_settings_in_state(&state).unwrap();
+        let policy = crate::provider_runtime::resolve_background_processing_provider(&settings);
+        let processed = process_hydrated_item_in_state(&state, item.id).unwrap();
+
+        assert_eq!(policy.mode, ProviderMode::Basic);
+        assert_eq!(processed.item.status, "processed");
+        assert!(processed.item.error_message.is_none());
+    }
+
+    #[test]
     fn enrichment_helper_uses_default_local_provider_without_db() {
-        let enrichment = enrich_extracted_text("今晚提醒我提交周报");
+        let config = crate::providers::default_provider_config();
+        let enrichment = enrich_extracted_text("今晚提醒我提交周报", &config);
 
         assert!(enrichment.summary.contains("周报"));
         assert!(enrichment.tags.contains(&"工作".to_string()));

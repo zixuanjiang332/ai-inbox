@@ -82,6 +82,17 @@ describe("useProcessingQueue", () => {
     expect(retryFailedItems).toHaveBeenCalled();
     expect(setItems).toHaveBeenCalled();
   });
+
+  it("keeps automatic processing local when provider settings are unavailable", async () => {
+    const pending = { ...fixtureItems[0], id: "pending-local", status: "pending" as const };
+    vi.mocked(processHydratedItem).mockResolvedValue({ ...pending, status: "processed" });
+    const setItems = vi.fn();
+
+    const { result } = renderHook(() => useProcessingQueue({ setItems, setError: vi.fn() }));
+    await act(async () => result.current.processItems([pending]));
+
+    expect(processHydratedItem).toHaveBeenCalledWith("pending-local");
+  });
 });
 
 describe("useReminderLoop", () => {

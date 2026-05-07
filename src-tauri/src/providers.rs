@@ -23,10 +23,14 @@ pub fn default_provider_config() -> ProviderConfig {
 pub fn provider_config_from_settings(settings: &AppSettings) -> ProviderConfig {
     ProviderConfig {
         mode: settings.provider_mode.clone(),
-        base_url: settings.base_url.clone(),
-        model: settings.model.clone(),
+        base_url: optional_trimmed_setting(settings.base_url.as_deref()),
+        model: optional_trimmed_setting(settings.model.as_deref()),
         local_only: settings.local_only,
     }
+}
+
+pub fn provider_config_has_endpoint(config: &ProviderConfig) -> bool {
+    config.base_url.is_some() && config.model.is_some()
 }
 
 pub fn prepare_provider_request(
@@ -105,6 +109,15 @@ fn required_api_key(api_key: Option<&str>) -> Result<String, String> {
 
 fn optional_api_key(api_key: Option<&str>) -> Option<String> {
     let trimmed = api_key.unwrap_or("").trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn optional_trimmed_setting(value: Option<&str>) -> Option<String> {
+    let trimmed = value.unwrap_or("").trim();
     if trimmed.is_empty() {
         None
     } else {

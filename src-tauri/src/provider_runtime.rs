@@ -37,6 +37,26 @@ pub fn resolve_provider_execution(
     Ok(config)
 }
 
+pub fn resolve_background_processing_provider(settings: &AppSettings) -> ProviderConfig {
+    if matches!(settings.provider_mode, ProviderMode::Basic)
+        || settings.local_only
+        || !settings.send_for_enrichment
+    {
+        return crate::providers::default_provider_config();
+    }
+
+    if matches!(settings.provider_mode, ProviderMode::OpenAiCompatible) {
+        return crate::providers::default_provider_config();
+    }
+
+    let config = crate::providers::provider_config_from_settings(settings);
+    if crate::providers::provider_config_has_endpoint(&config) {
+        config
+    } else {
+        crate::providers::default_provider_config()
+    }
+}
+
 pub fn test_provider_config(
     settings: &AppSettings,
     api_key: Option<&str>,
@@ -129,5 +149,41 @@ mod tests {
             result.message,
             "Configuration validated locally for gpt-4o-mini."
         );
+    }
+
+    #[test]
+    fn background_processing_keeps_openai_compatible_local_without_session_key() {
+        let settings = AppSettings {
+            provider_mode: ProviderMode::OpenAiCompatible,
+            base_url: Some("https://api.example.com/v1".to_string()),
+            model: Some("gpt-4o-mini".to_string()),
+            local_only: false,
+            send_for_enrichment: true,
+        };
+
+        let config = resolve_background_processing_provider(&settings);
+
+        assert_eq!(config.mode, ProviderMode::Basic);
+        assert!(config.local_only);
+    }
+
+    #[test]
+    fn background_processing_allows_structurally_usable_ollama_without_session_key() {
+        let settings = AppSettings {
+            provider_mode: ProviderMode::Ollama,
+            base_url: Some(" http://localhost:11434/v1 ".to_string()),
+            model: Some(" llama3.1 ".to_string()),
+            local_only: false,
+            send_for_enrichment: true,
+        };
+
+        let config = resolve_background_processing_provider(&settings);
+
+        assert_eq!(config.mode, ProviderMode::Ollama);
+        assert_eq!(
+            config.base_url.as_deref(),
+            Some("http://localhost:11434/v1")
+        );
+        assert_eq!(config.model.as_deref(), Some("llama3.1"));
     }
 }
