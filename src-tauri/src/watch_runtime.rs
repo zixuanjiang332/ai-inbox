@@ -187,4 +187,31 @@ mod tests {
         assert!(!result.is_duplicate);
         assert!(result.duplicate_of_item_id.is_none());
     }
+
+    #[test]
+    fn missing_hash_falls_back_to_path_fingerprint() {
+        let conn = setup_test_db();
+        let existing = insert_file_item(
+            &conn,
+            "Existing file".to_string(),
+            "C:/tmp/a.txt".to_string(),
+        )
+        .unwrap();
+        insert_import_metadata(&conn, &sample_import_metadata(existing.id.clone(), None)).unwrap();
+
+        let result = classify_import_candidate(
+            &conn,
+            None,
+            "C:/tmp/a.txt",
+            Some(5),
+            Some("2026-05-07T10:00:00Z"),
+        )
+        .unwrap();
+
+        assert!(result.is_duplicate);
+        assert_eq!(
+            result.duplicate_of_item_id.as_deref(),
+            Some(existing.id.as_str())
+        );
+    }
 }
