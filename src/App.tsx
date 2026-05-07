@@ -8,14 +8,19 @@ import SearchView from "./components/SearchView";
 import SettingsView from "./components/SettingsView";
 import Sidebar from "./components/Sidebar";
 import TodayView from "./components/TodayView";
+import ItemDetailPanel from "./components/ItemDetailPanel";
 import { Alert } from "./components/ui";
 import type { MessageKey } from "./i18n/messages";
 import { useI18n } from "./i18n/useI18n";
 import {
   createFileItem,
   createTextItem,
+  archiveItem,
+  deleteItem,
   ingestFolderOnce,
   previewNotification,
+  updateItem,
+  updateTodo,
 } from "./lib/api";
 import type {
   CreateTextItemRequest,
@@ -83,6 +88,7 @@ export default function App() {
   const { items, setItems } = useInboxData();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [queuedProcessingIds, setQueuedProcessingIds] = useState<Set<string>>(() => new Set());
   const { processItems, retryFailed } = useProcessingQueue({ setItems, setError });
   useReminderLoop({ enabled: true, setError });
@@ -195,8 +201,78 @@ export default function App() {
     return result;
   }
 
+  async function handleUpdateItem(input: {
+    itemId: string;
+    title?: string;
+    summary?: string;
+  }) {
+    setError(null);
+    try {
+      const updated = await updateItem(input);
+      setItems((current) =>
+        current.map((item) => (item.id === updated.id ? mergeRetryResult(item, updated) : item)),
+      );
+    } catch (updateError) {
+      setError(errorMessage(updateError));
+    }
+  }
+
+  async function handleToggleTodo(todoId: string, completed: boolean) {
+    setError(null);
+    try {
+      const updatedTodo = await updateTodo(todoId, completed);
+      setItems((current) =>
+        current.map((item) =>
+          item.id === updatedTodo.itemId
+            ? {
+                ...item,
+                todos: item.todos.map((todo) =>
+                  todo.id === updatedTodo.id ? updatedTodo : todo,
+                ),
+              }
+            : item,
+        ),
+      );
+    } catch (todoError) {
+      setError(errorMessage(todoError));
+    }
+  }
+
+  async function handleArchiveItem(itemId: string) {
+    setError(null);
+    try {
+      await archiveItem(itemId);
+      setItems((current) => current.filter((item) => item.id !== itemId));
+      if (selectedItemId === itemId) {
+        setSelectedItemId(null);
+      }
+    } catch (archiveError) {
+      setError(errorMessage(archiveError));
+    }
+  }
+
+  async function handleDeleteItem(itemId: string) {
+    setError(null);
+    try {
+      await deleteItem(itemId);
+      setItems((current) => current.filter((item) => item.id !== itemId));
+      if (selectedItemId === itemId) {
+        setSelectedItemId(null);
+      }
+    } catch (deleteError) {
+      setError(errorMessage(deleteError));
+    }
+  }
+
   const activeViewLabel = t(viewLabelKeys[activeView]);
   const activeViewSubtitle = t(viewSubtitleKeys[activeView]);
+  const selectedItem = items.find((item) => item.id === selectedItemId) ?? null;
+  const itemActionProps = {
+    onToggleTodo: handleToggleTodo,
+    onOpenItem: setSelectedItemId,
+    onArchiveItem: handleArchiveItem,
+    onDeleteItem: handleDeleteItem,
+  };
 
   return (
     <main className="app-shell">
@@ -222,10 +298,15 @@ export default function App() {
             onImportFiles={handleImportFiles}
             onCaptureError={setError}
             onPreviewReminder={handlePreviewReminder}
+            {...itemActionProps}
           />
         )}
         {activeView === "today" && (
-          <TodayView items={items} onPreviewReminder={handlePreviewReminder} />
+          <TodayView
+            items={items}
+            onPreviewReminder={handlePreviewReminder}
+            {...itemActionProps}
+          />
         )}
         {activeView === "pending" && (
           <PendingView
@@ -233,12 +314,25 @@ export default function App() {
             onRetry={handleRetry}
             onRetryAll={retryFailed}
             onPreviewReminder={handlePreviewReminder}
+            {...itemActionProps}
           />
         )}
         {activeView === "search" && (
-          <SearchView items={items} onPreviewReminder={handlePreviewReminder} />
+          <SearchView
+            items={items}
+            onPreviewReminder={handlePreviewReminder}
+            {...itemActionProps}
+          />
         )}
         {activeView === "settings" && <SettingsView onScanWatchFolder={handleScanWatchFolder} />}
+        <ItemDetailPanel
+          item={selectedItem}
+          onClose={() => setSelectedItemId(null)}
+          onSave={handleUpdateItem}
+          onToggleTodo={handleToggleTodo}
+          onArchive={handleArchiveItem}
+          onDelete={handleDeleteItem}
+        />
       </section>
     </main>
   );

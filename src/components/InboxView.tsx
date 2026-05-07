@@ -17,6 +17,10 @@ interface InboxViewProps {
   onImportFiles?: (paths: string[]) => Promise<void> | void;
   onCaptureError?: (message: string) => void;
   onPreviewReminder?: (item: InboxItem, preset: ReminderPreset) => Promise<void> | void;
+  onToggleTodo?: (todoId: string, completed: boolean) => Promise<void> | void;
+  onOpenItem?: (itemId: string) => void;
+  onArchiveItem?: (itemId: string) => Promise<void> | void;
+  onDeleteItem?: (itemId: string) => Promise<void> | void;
 }
 
 export default function InboxView({
@@ -27,6 +31,10 @@ export default function InboxView({
   onImportFiles,
   onCaptureError,
   onPreviewReminder,
+  onToggleTodo,
+  onOpenItem,
+  onArchiveItem,
+  onDeleteItem,
 }: InboxViewProps) {
   const { t } = useI18n();
 
@@ -51,7 +59,15 @@ export default function InboxView({
       />
       <div className="card-list">
         {items.map((item) => (
-          <ItemCard item={item} key={item.id} onPreviewReminder={onPreviewReminder} />
+          <ItemCard
+            item={item}
+            key={item.id}
+            onPreviewReminder={onPreviewReminder}
+            onToggleTodo={onToggleTodo}
+            onOpenItem={onOpenItem}
+            onArchiveItem={onArchiveItem}
+            onDeleteItem={onDeleteItem}
+          />
         ))}
       </div>
     </div>

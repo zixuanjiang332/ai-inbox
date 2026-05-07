@@ -262,6 +262,13 @@ select {
   margin-top: 12px;
 }
 
+.item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 .reminder-actions button:not(.ui-button) {
   border: 1px solid #cfd6df;
   border-radius: 8px;
@@ -547,6 +554,66 @@ select {
 .settings-folder-list {
   margin: 0;
   padding-left: 20px;
+}
+
+.item-detail-panel {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 20;
+  width: min(420px, calc(100vw - 32px));
+  overflow: auto;
+  animation: detail-panel-in 160ms ease-out;
+}
+
+.item-detail-card {
+  min-height: 100%;
+  box-shadow: 0 24px 80px rgb(15 23 42 / 20%);
+}
+
+.item-detail-header {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+
+.item-detail-form,
+.item-detail-section {
+  display: grid;
+  gap: 10px;
+}
+
+.item-detail-section h3 {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.item-detail-section pre {
+  overflow: auto;
+  max-height: 180px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 12px;
+  white-space: pre-wrap;
+}
+
+.item-detail-danger {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+@keyframes detail-panel-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 @media (max-width: 640px) {

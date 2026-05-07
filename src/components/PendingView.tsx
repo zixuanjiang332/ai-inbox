@@ -9,6 +9,10 @@ interface PendingViewProps {
   onRetry: (itemId: string) => Promise<void>;
   onRetryAll?: () => Promise<unknown> | unknown;
   onPreviewReminder?: (item: InboxItem, preset: ReminderPreset) => Promise<void> | void;
+  onToggleTodo?: (todoId: string, completed: boolean) => Promise<void> | void;
+  onOpenItem?: (itemId: string) => void;
+  onArchiveItem?: (itemId: string) => Promise<void> | void;
+  onDeleteItem?: (itemId: string) => Promise<void> | void;
 }
 
 export default function PendingView({
@@ -16,6 +20,10 @@ export default function PendingView({
   onRetry,
   onRetryAll,
   onPreviewReminder,
+  onToggleTodo,
+  onOpenItem,
+  onArchiveItem,
+  onDeleteItem,
 }: PendingViewProps) {
   const { t } = useI18n();
   const [retryingId, setRetryingId] = useState<string | null>(null);
@@ -90,7 +98,14 @@ export default function PendingView({
 
           return (
             <div className="pending-row" key={item.id}>
-              <ItemCard item={item} onPreviewReminder={onPreviewReminder} />
+              <ItemCard
+                item={item}
+                onPreviewReminder={onPreviewReminder}
+                onToggleTodo={onToggleTodo}
+                onOpenItem={onOpenItem}
+                onArchiveItem={onArchiveItem}
+                onDeleteItem={onDeleteItem}
+              />
               <div className="pending-actions">
                 <div className="pending-meta">
                   <strong>{statusLabel}</strong>

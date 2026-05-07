@@ -7,6 +7,10 @@ import { Card, EmptyState, HelpCard, Input } from "./ui";
 interface SearchViewProps {
   items: InboxItem[];
   onPreviewReminder?: (item: InboxItem, preset: ReminderPreset) => Promise<void> | void;
+  onToggleTodo?: (todoId: string, completed: boolean) => Promise<void> | void;
+  onOpenItem?: (itemId: string) => void;
+  onArchiveItem?: (itemId: string) => Promise<void> | void;
+  onDeleteItem?: (itemId: string) => Promise<void> | void;
 }
 
 function searchableText(item: InboxItem): string {
@@ -25,7 +29,14 @@ function searchableText(item: InboxItem): string {
     .toLowerCase();
 }
 
-export default function SearchView({ items, onPreviewReminder }: SearchViewProps) {
+export default function SearchView({
+  items,
+  onPreviewReminder,
+  onToggleTodo,
+  onOpenItem,
+  onArchiveItem,
+  onDeleteItem,
+}: SearchViewProps) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const filteredItems = useMemo(() => {
@@ -60,7 +71,15 @@ export default function SearchView({ items, onPreviewReminder }: SearchViewProps
       {filteredItems.length > 0 ? (
         <div className="card-list">
           {filteredItems.map((item) => (
-            <ItemCard item={item} key={item.id} onPreviewReminder={onPreviewReminder} />
+            <ItemCard
+              item={item}
+              key={item.id}
+              onPreviewReminder={onPreviewReminder}
+              onToggleTodo={onToggleTodo}
+              onOpenItem={onOpenItem}
+              onArchiveItem={onArchiveItem}
+              onDeleteItem={onDeleteItem}
+            />
           ))}
         </div>
       ) : (
