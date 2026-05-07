@@ -148,20 +148,22 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
 
         CREATE TABLE IF NOT EXISTS assistant_action_history (
             id TEXT PRIMARY KEY,
-            action_id TEXT REFERENCES assistant_actions(id) ON DELETE SET NULL,
             action_kind TEXT NOT NULL,
-            status TEXT NOT NULL,
-            input TEXT NOT NULL DEFAULT '',
-            output TEXT,
+            scope TEXT NOT NULL,
+            input_preview TEXT NOT NULL DEFAULT '',
+            result_preview TEXT NOT NULL DEFAULT '',
             item_ids_json TEXT NOT NULL DEFAULT '[]',
+            status TEXT NOT NULL,
             error_message TEXT,
-            provider_used TEXT,
             created_at TEXT NOT NULL
         );
 
         PRAGMA user_version = 3;
         "#,
     )?;
+    if table_has_column(conn, "assistant_actions", "action")? {
+        rebuild_legacy_assistant_actions_table(conn)?;
+    }
     ensure_column(conn, "watched_folders", "last_scan_at", "TEXT")?;
     ensure_column(conn, "watched_folders", "last_error", "TEXT")?;
     ensure_column(
@@ -227,25 +229,92 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
     ensure_column(
         conn,
         "assistant_action_history",
+        "scope",
+        "TEXT NOT NULL DEFAULT 'item'",
+    )?;
+    ensure_column(
+        conn,
+        "assistant_action_history",
+        "input_preview",
+        "TEXT NOT NULL DEFAULT ''",
+    )?;
+    ensure_column(
+        conn,
+        "assistant_action_history",
+        "result_preview",
+        "TEXT NOT NULL DEFAULT ''",
+    )?;
+    ensure_column(
+        conn,
+        "assistant_action_history",
         "item_ids_json",
         "TEXT NOT NULL DEFAULT '[]'",
     )?;
     ensure_column(conn, "assistant_action_history", "error_message", "TEXT")?;
-    ensure_column(conn, "assistant_action_history", "provider_used", "TEXT")?;
     Ok(())
 }
 
-fn ensure_column(conn: &Connection, table: &str, column: &str, definition: &str) -> AppResult<()> {
+fn table_has_column(conn: &Connection, table: &str, column: &str) -> AppResult<bool> {
     let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
     let columns = stmt.query_map([], |row| row.get::<_, String>(1))?;
     for existing in columns {
         if existing? == column {
-            return Ok(());
+            return Ok(true);
         }
+    }
+    Ok(false)
+}
+
+fn ensure_column(conn: &Connection, table: &str, column: &str, definition: &str) -> AppResult<()> {
+    if table_has_column(conn, table, column)? {
+        return Ok(());
     }
     conn.execute(
         &format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"),
         [],
+    )?;
+    Ok(())
+}
+
+fn rebuild_legacy_assistant_actions_table(conn: &Connection) -> AppResult<()> {
+    conn.execute_batch(
+        r#"
+        PRAGMA foreign_keys = OFF;
+
+        ALTER TABLE assistant_actions RENAME TO assistant_actions_legacy;
+
+        CREATE TABLE assistant_actions (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            action_kind TEXT NOT NULL,
+            prompt_template TEXT NOT NULL,
+            default_scope TEXT NOT NULL DEFAULT 'item',
+            requires_provider INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        INSERT INTO assistant_actions (
+            id, title, description, action_kind, prompt_template, default_scope,
+            requires_provider, created_at, updated_at
+        )
+        SELECT
+            id,
+            title,
+            COALESCE(description, ''),
+            action,
+            '',
+            'item',
+            0,
+            created_at,
+            created_at
+        FROM assistant_actions_legacy;
+
+        DROP TABLE assistant_actions_legacy;
+
+        PRAGMA foreign_keys = ON;
+        "#,
     )?;
     Ok(())
 }
@@ -1247,6 +1316,15 @@ mod tests {
         }
     }
 
+    fn assert_table_columns_exact(conn: &Connection, table_name: &str, expected: &[&str]) {
+        let columns = table_columns(conn, table_name);
+        let expected = expected
+            .iter()
+            .map(|column| column.to_string())
+            .collect::<HashSet<_>>();
+        assert_eq!(columns, expected, "{table_name} columns do not match");
+    }
+
     #[test]
     fn insert_and_list_text_item() {
         let conn = Connection::open_in_memory().unwrap();
@@ -1351,22 +1429,63 @@ mod tests {
                 "updated_at",
             ],
         );
-        assert_table_has_columns(
+        assert_table_columns_exact(
             &conn,
             "assistant_action_history",
             &[
                 "id",
-                "action_id",
                 "action_kind",
-                "status",
-                "input",
-                "output",
+                "scope",
+                "input_preview",
+                "result_preview",
                 "item_ids_json",
+                "status",
                 "error_message",
-                "provider_used",
                 "created_at",
             ],
         );
+    }
+
+    #[test]
+    fn migrate_rebuilds_legacy_assistant_actions_action_column() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            r#"
+            CREATE TABLE assistant_actions (
+                id TEXT PRIMARY KEY,
+                action TEXT NOT NULL UNIQUE,
+                title TEXT NOT NULL,
+                description TEXT,
+                created_at TEXT NOT NULL
+            );
+            "#,
+        )
+        .unwrap();
+
+        migrate(&conn).unwrap();
+
+        conn.execute(
+            r#"
+            INSERT INTO assistant_actions (
+                id, title, description, action_kind, prompt_template, default_scope,
+                requires_provider, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "#,
+            params![
+                "action-1",
+                "Summarize",
+                "",
+                "summarize",
+                "Summarize this",
+                "item",
+                1,
+                "2026-05-07T10:00:00Z",
+                "2026-05-07T10:00:00Z"
+            ],
+        )
+        .unwrap();
+
+        assert!(!table_columns(&conn, "assistant_actions").contains("action"));
     }
 
     #[test]
