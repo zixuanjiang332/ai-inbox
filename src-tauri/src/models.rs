@@ -81,6 +81,21 @@ pub struct ReminderRecord {
     pub status: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ImportMetadata {
+    pub id: String,
+    pub item_id: String,
+    pub source_kind: String,
+    pub path: Option<String>,
+    pub file_name: Option<String>,
+    pub extension: Option<String>,
+    pub size_bytes: Option<i64>,
+    pub modified_at: Option<String>,
+    pub content_hash: Option<String>,
+    pub imported_at: String,
+    pub duplicate_of_item_id: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HydratedInboxItem {
     #[serde(flatten)]

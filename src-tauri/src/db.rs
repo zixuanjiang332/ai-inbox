@@ -1,7 +1,7 @@
 use crate::errors::{AppError, AppResult};
 use crate::models::{
-    AppSettings, CreateTextItem, DueReminder, InboxItem, ProviderMode, ReminderRecord, SourceType,
-    TodoRecord,
+    AppSettings, CreateTextItem, DueReminder, ImportMetadata, InboxItem, ProviderMode,
+    ReminderRecord, SourceType, TodoRecord,
 };
 use chrono::Utc;
 use rusqlite::{params, Connection};
@@ -96,6 +96,61 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
         );
         "#,
     )?;
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS import_sources (
+            id TEXT PRIMARY KEY,
+            item_id TEXT NOT NULL REFERENCES inbox_items(id) ON DELETE CASCADE,
+            source_kind TEXT NOT NULL,
+            path TEXT,
+            file_name TEXT,
+            extension TEXT,
+            size_bytes INTEGER,
+            modified_at TEXT,
+            content_hash TEXT,
+            imported_at TEXT NOT NULL,
+            duplicate_of_item_id TEXT REFERENCES inbox_items(id) ON DELETE SET NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_import_sources_item_id
+            ON import_sources(item_id);
+        CREATE INDEX IF NOT EXISTS idx_import_sources_content_hash
+            ON import_sources(content_hash)
+            WHERE content_hash IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_import_sources_path_fingerprint
+            ON import_sources(path, size_bytes, modified_at)
+            WHERE path IS NOT NULL;
+
+        CREATE TABLE IF NOT EXISTS watched_folders (
+            id TEXT PRIMARY KEY,
+            path TEXT NOT NULL UNIQUE,
+            label TEXT,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            last_scanned_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS assistant_actions (
+            id TEXT PRIMARY KEY,
+            action TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            description TEXT,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS assistant_action_history (
+            id TEXT PRIMARY KEY,
+            action_id TEXT REFERENCES assistant_actions(id) ON DELETE SET NULL,
+            item_id TEXT REFERENCES inbox_items(id) ON DELETE SET NULL,
+            input TEXT,
+            output TEXT,
+            created_at TEXT NOT NULL
+        );
+
+        PRAGMA user_version = 3;
+        "#,
+    )?;
     Ok(())
 }
 
@@ -137,6 +192,99 @@ pub fn insert_file_item(
         "File".to_string(),
         Some(file_path),
     )
+}
+
+pub fn insert_import_metadata(
+    conn: &Connection,
+    metadata: &ImportMetadata,
+) -> AppResult<ImportMetadata> {
+    conn.execute(
+        r#"
+        INSERT INTO import_sources (
+            id, item_id, source_kind, path, file_name, extension, size_bytes, modified_at,
+            content_hash, imported_at, duplicate_of_item_id
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+        "#,
+        params![
+            metadata.id.as_str(),
+            metadata.item_id.as_str(),
+            metadata.source_kind.as_str(),
+            metadata.path.as_deref(),
+            metadata.file_name.as_deref(),
+            metadata.extension.as_deref(),
+            metadata.size_bytes,
+            metadata.modified_at.as_deref(),
+            metadata.content_hash.as_deref(),
+            metadata.imported_at.as_str(),
+            metadata.duplicate_of_item_id.as_deref()
+        ],
+    )?;
+    Ok(metadata.clone())
+}
+
+pub fn list_import_metadata(conn: &Connection, item_id: &str) -> AppResult<Vec<ImportMetadata>> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT id, item_id, source_kind, path, file_name, extension, size_bytes, modified_at,
+               content_hash, imported_at, duplicate_of_item_id
+        FROM import_sources
+        WHERE item_id = ?1
+        ORDER BY imported_at DESC, id DESC
+        "#,
+    )?;
+    let rows = stmt.query_map(params![item_id], row_to_import_metadata)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+#[allow(dead_code)]
+pub fn find_import_by_hash(
+    conn: &Connection,
+    content_hash: &str,
+) -> AppResult<Option<ImportMetadata>> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT id, item_id, source_kind, path, file_name, extension, size_bytes, modified_at,
+               content_hash, imported_at, duplicate_of_item_id
+        FROM import_sources
+        WHERE content_hash = ?1
+        ORDER BY imported_at DESC, id DESC
+        LIMIT 1
+        "#,
+    )?;
+    match stmt.query_row(params![content_hash], row_to_import_metadata) {
+        Ok(metadata) => Ok(Some(metadata)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(error) => Err(AppError::from(error)),
+    }
+}
+
+#[allow(dead_code)]
+pub fn find_import_by_path_fingerprint(
+    conn: &Connection,
+    path: &str,
+    size_bytes: Option<i64>,
+    modified_at: Option<&str>,
+) -> AppResult<Option<ImportMetadata>> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT id, item_id, source_kind, path, file_name, extension, size_bytes, modified_at,
+               content_hash, imported_at, duplicate_of_item_id
+        FROM import_sources
+        WHERE path = ?1
+          AND size_bytes IS ?2
+          AND modified_at IS ?3
+        ORDER BY imported_at DESC, id DESC
+        LIMIT 1
+        "#,
+    )?;
+    match stmt.query_row(
+        params![path, size_bytes, modified_at],
+        row_to_import_metadata,
+    ) {
+        Ok(metadata) => Ok(Some(metadata)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(error) => Err(AppError::from(error)),
+    }
 }
 
 fn insert_inbox_item(
@@ -250,14 +398,17 @@ pub fn apply_enrichment(
         )?;
         stmt.query_row(params![item_id], row_to_item)
             .map_err(|error| match error {
-                rusqlite::Error::QueryReturnedNoRows => AppError::InvalidRequest(
-                    "Item disappeared during enrichment".to_string(),
-                ),
+                rusqlite::Error::QueryReturnedNoRows => {
+                    AppError::InvalidRequest("Item disappeared during enrichment".to_string())
+                }
                 other => AppError::from(other),
             })?
     };
 
-    tx.execute("DELETE FROM inbox_items_fts WHERE id = ?1", params![item_id])?;
+    tx.execute(
+        "DELETE FROM inbox_items_fts WHERE id = ?1",
+        params![item_id],
+    )?;
     tx.execute(
         "INSERT INTO inbox_items_fts (id, title, summary, extracted_text, original_text) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![
@@ -274,10 +425,7 @@ pub fn apply_enrichment(
         params![item_id],
     )?;
     tx.execute("DELETE FROM todos WHERE item_id = ?1", params![item_id])?;
-    tx.execute(
-        "DELETE FROM reminders WHERE item_id = ?1",
-        params![item_id],
-    )?;
+    tx.execute("DELETE FROM reminders WHERE item_id = ?1", params![item_id])?;
 
     for tag in &enrichment.tags {
         let tag_id = format!("tag-{}", tag);
@@ -394,9 +542,7 @@ pub fn list_items(conn: &Connection) -> AppResult<Vec<InboxItem>> {
     rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
 }
 
-pub fn list_hydrated_items(
-    conn: &Connection,
-) -> AppResult<Vec<crate::models::HydratedInboxItem>> {
+pub fn list_hydrated_items(conn: &Connection) -> AppResult<Vec<crate::models::HydratedInboxItem>> {
     let items = list_items(conn)?;
     items
         .into_iter()
@@ -491,7 +637,10 @@ pub fn update_item_content(
         "UPDATE inbox_items SET title = ?1, summary = ?2, updated_at = ?3 WHERE id = ?4",
         params![title.as_str(), summary.as_str(), now.as_str(), item_id],
     )?;
-    tx.execute("DELETE FROM inbox_items_fts WHERE id = ?1", params![item_id])?;
+    tx.execute(
+        "DELETE FROM inbox_items_fts WHERE id = ?1",
+        params![item_id],
+    )?;
     tx.execute(
         "INSERT INTO inbox_items_fts (id, title, summary, extracted_text, original_text) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![
@@ -766,10 +915,7 @@ fn escape_like_query(query: &str) -> String {
     escaped
 }
 
-fn hydrate_item(
-    conn: &Connection,
-    item: InboxItem,
-) -> AppResult<crate::models::HydratedInboxItem> {
+fn hydrate_item(conn: &Connection, item: InboxItem) -> AppResult<crate::models::HydratedInboxItem> {
     let tags = load_tags(conn, &item.id)?;
     let todos = load_todos(conn, &item.id)?;
     let reminders = load_reminders(conn, &item.id)?;
@@ -855,6 +1001,22 @@ fn row_to_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<InboxItem> {
     })
 }
 
+fn row_to_import_metadata(row: &rusqlite::Row<'_>) -> rusqlite::Result<ImportMetadata> {
+    Ok(ImportMetadata {
+        id: row.get(0)?,
+        item_id: row.get(1)?,
+        source_kind: row.get(2)?,
+        path: row.get(3)?,
+        file_name: row.get(4)?,
+        extension: row.get(5)?,
+        size_bytes: row.get(6)?,
+        modified_at: row.get(7)?,
+        content_hash: row.get(8)?,
+        imported_at: row.get(9)?,
+        duplicate_of_item_id: row.get(10)?,
+    })
+}
+
 fn parse_source_type(value: &str) -> SourceType {
     match value {
         "clipboard" => SourceType::Clipboard,
@@ -870,7 +1032,49 @@ fn parse_source_type(value: &str) -> SourceType {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{Enrichment, ReminderSuggestion, SourceType, TodoSuggestion};
+    use crate::models::{
+        Enrichment, ImportMetadata, ReminderSuggestion, SourceType, TodoSuggestion,
+    };
+
+    fn setup_test_db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        conn
+    }
+
+    fn sample_create_text_item(text: &str) -> CreateTextItem {
+        CreateTextItem {
+            text: text.to_string(),
+            source_type: SourceType::ManualText,
+            source_label: Some("Manual".to_string()),
+        }
+    }
+
+    fn sample_import_metadata(item_id: String, content_hash: Option<String>) -> ImportMetadata {
+        ImportMetadata {
+            id: "meta-1".to_string(),
+            item_id,
+            source_kind: "file".to_string(),
+            path: Some("C:/tmp/report.txt".to_string()),
+            file_name: Some("report.txt".to_string()),
+            extension: Some("txt".to_string()),
+            size_bytes: Some(12),
+            modified_at: Some("2026-05-07T10:00:00Z".to_string()),
+            content_hash,
+            imported_at: "2026-05-07T10:01:00Z".to_string(),
+            duplicate_of_item_id: None,
+        }
+    }
+
+    fn table_exists(conn: &Connection, table_name: &str) -> bool {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+            params![table_name],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+            == 1
+    }
 
     #[test]
     fn insert_and_list_text_item() {
@@ -904,7 +1108,41 @@ mod tests {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
+    }
+
+    #[test]
+    fn v3_migration_preserves_existing_items_and_adds_import_sources() {
+        let conn = setup_test_db();
+        insert_text_item(&conn, sample_create_text_item("Capture this for later")).unwrap();
+
+        migrate(&conn).unwrap();
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 3);
+        assert!(table_exists(&conn, "import_sources"));
+        assert!(table_exists(&conn, "watched_folders"));
+        assert_eq!(list_items(&conn).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn import_metadata_round_trip_and_hash_dedupe() {
+        let conn = setup_test_db();
+        let item = insert_file_item(
+            &conn,
+            "Quarterly report".to_string(),
+            "C:/tmp/report.txt".to_string(),
+        )
+        .unwrap();
+        let metadata = sample_import_metadata(item.id.clone(), Some("hash-a".to_string()));
+
+        insert_import_metadata(&conn, &metadata).unwrap();
+        let found = find_import_by_hash(&conn, "hash-a").unwrap().unwrap();
+
+        assert_eq!(found.item_id, item.id);
+        assert_eq!(found.file_name.as_deref(), Some("report.txt"));
     }
 
     #[test]
@@ -923,10 +1161,16 @@ mod tests {
         let persisted = get_item(&conn, &item.id).unwrap();
         assert_eq!(persisted.source_type, SourceType::File);
         assert_eq!(persisted.source_label, "File");
-        assert_eq!(persisted.file_path, Some("C:\\Temp\\receipt.pdf".to_string()));
+        assert_eq!(
+            persisted.file_path,
+            Some("C:\\Temp\\receipt.pdf".to_string())
+        );
 
         let listed = list_items(&conn).unwrap();
-        assert_eq!(listed[0].file_path, Some("C:\\Temp\\receipt.pdf".to_string()));
+        assert_eq!(
+            listed[0].file_path,
+            Some("C:\\Temp\\receipt.pdf".to_string())
+        );
     }
 
     #[test]
@@ -1134,13 +1378,20 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(search_hydrated_items(&conn, "财务").unwrap()[0].item.id, item.id);
         assert_eq!(
-            search_hydrated_items(&conn, "上传报销附件").unwrap()[0].item.id,
+            search_hydrated_items(&conn, "财务").unwrap()[0].item.id,
             item.id
         );
         assert_eq!(
-            search_hydrated_items(&conn, "检查报销状态").unwrap()[0].item.id,
+            search_hydrated_items(&conn, "上传报销附件").unwrap()[0]
+                .item
+                .id,
+            item.id
+        );
+        assert_eq!(
+            search_hydrated_items(&conn, "检查报销状态").unwrap()[0]
+                .item
+                .id,
             item.id
         );
     }
@@ -1193,7 +1444,10 @@ mod tests {
 
         assert_eq!(updated.title, "Edited receipt");
         assert_eq!(updated.summary, "Clean summary");
-        assert_eq!(search_hydrated_items(&conn, "Clean summary").unwrap().len(), 1);
+        assert_eq!(
+            search_hydrated_items(&conn, "Clean summary").unwrap().len(),
+            1
+        );
     }
 
     #[test]
@@ -1280,7 +1534,10 @@ mod tests {
             settings.provider_mode,
             crate::models::ProviderMode::OpenAiCompatible
         );
-        assert_eq!(settings.base_url.as_deref(), Some("https://api.example.com/v1"));
+        assert_eq!(
+            settings.base_url.as_deref(),
+            Some("https://api.example.com/v1")
+        );
         assert_eq!(settings.model.as_deref(), Some("gpt-4o-mini"));
         assert!(!settings.local_only);
         assert!(settings.send_for_enrichment);

@@ -14,9 +14,7 @@ use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, WindowEvent};
-use tauri_plugin_global_shortcut::{
-    Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState,
-};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 fn setup_tray_and_shortcut(app: &mut tauri::App) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "tray-show", "Show AI Inbox", true, None::<&str>)?;
@@ -35,11 +33,14 @@ fn setup_tray_and_shortcut(app: &mut tauri::App) -> tauri::Result<()> {
         .build(app)?;
 
     let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-    if let Err(error) = app.global_shortcut().on_shortcut(shortcut, |app, _, event| {
-        if event.state() == ShortcutState::Pressed {
-            show_main_window(app);
-        }
-    }) {
+    if let Err(error) = app
+        .global_shortcut()
+        .on_shortcut(shortcut, |app, _, event| {
+            if event.state() == ShortcutState::Pressed {
+                show_main_window(app);
+            }
+        })
+    {
         eprintln!("Failed to register global shortcut Ctrl+Shift+Space: {error}");
     }
 
@@ -144,6 +145,7 @@ pub fn run() {
             commands::create_file_item,
             commands::list_items,
             commands::list_hydrated_items,
+            commands::list_import_metadata,
             commands::search_items,
             commands::process_item,
             commands::process_hydrated_item,

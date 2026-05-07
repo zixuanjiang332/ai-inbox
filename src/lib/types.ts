@@ -58,6 +58,20 @@ export interface Reminder {
   status: "scheduled" | "sent" | "cancelled";
 }
 
+export interface ImportMetadata {
+  id: string;
+  itemId: string;
+  sourceKind: string;
+  path: string | null;
+  fileName: string | null;
+  extension: string | null;
+  sizeBytes: number | null;
+  modifiedAt: string | null;
+  contentHash: string | null;
+  importedAt: string;
+  duplicateOfItemId: string | null;
+}
+
 export type ReminderPreset = "thirty-minutes" | "tonight" | "tomorrow-morning";
 
 export interface CreateTextItemRequest {
@@ -109,6 +123,20 @@ export interface BackendHydratedInboxItem extends BackendInboxItem {
 export interface BackendFolderIngestResult {
   items: BackendInboxItem[];
   failed_count: number;
+}
+
+export interface BackendImportMetadata {
+  id: string;
+  item_id: string;
+  source_kind: string;
+  path: string | null;
+  file_name: string | null;
+  extension: string | null;
+  size_bytes: number | null;
+  modified_at: string | null;
+  content_hash: string | null;
+  imported_at: string;
+  duplicate_of_item_id: string | null;
 }
 
 export interface FolderIngestResult {

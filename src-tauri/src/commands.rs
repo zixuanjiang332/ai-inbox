@@ -2,7 +2,7 @@ use crate::db;
 use crate::errors::AppResult;
 use crate::models::{
     AppSettings, AssistantActionRequest, AssistantActionResponse, CreateTextItem, DueReminder,
-    HydratedInboxItem, InboxItem, ReminderRecord, TodoRecord,
+    HydratedInboxItem, ImportMetadata, InboxItem, ReminderRecord, TodoRecord,
 };
 use crate::processor;
 use rusqlite::Connection;
@@ -50,10 +50,7 @@ pub struct SnoozeReminderInput {
     pub remind_at: String,
 }
 
-pub fn create_text_item_in_state(
-    state: &AppState,
-    input: CreateTextItem,
-) -> AppResult<InboxItem> {
+pub fn create_text_item_in_state(state: &AppState, input: CreateTextItem) -> AppResult<InboxItem> {
     let conn = state.conn.lock().map_err(|_| {
         crate::errors::AppError::InvalidRequest("Database connection is unavailable".to_string())
     })?;
@@ -74,10 +71,15 @@ pub fn list_hydrated_items_in_state(state: &AppState) -> AppResult<Vec<HydratedI
     db::list_hydrated_items(&conn)
 }
 
-pub fn search_items_in_state(
+pub fn list_import_metadata_in_state(
     state: &AppState,
-    query: String,
-) -> AppResult<Vec<HydratedInboxItem>> {
+    item_id: String,
+) -> AppResult<Vec<ImportMetadata>> {
+    let conn = lock_conn(state)?;
+    db::list_import_metadata(&conn, &item_id)
+}
+
+pub fn search_items_in_state(state: &AppState, query: String) -> AppResult<Vec<HydratedInboxItem>> {
     let conn = state.conn.lock().map_err(|_| {
         crate::errors::AppError::InvalidRequest("Database connection is unavailable".to_string())
     })?;
@@ -88,13 +90,22 @@ pub fn create_file_item_in_state(state: &AppState, path: String) -> Result<Inbox
     let path = validate_file_import_path(&path)?;
     let text = crate::files::text_for_file_capture(Path::new(path))
         .map_err(|error| file_import_io_error_message(&error))?;
+    let details = crate::files::read_file_details(Path::new(path))
+        .map_err(|error| file_import_io_error_message(&error))?;
+    let hash = std::fs::read(path)
+        .ok()
+        .map(|bytes| crate::files::content_hash(&bytes));
     let conn = state.conn.lock().map_err(|_| {
         crate::errors::AppError::InvalidRequest("Database connection is unavailable".to_string())
             .user_message()
             .to_string()
     })?;
-    db::insert_file_item(&conn, text, path.to_string())
-        .map_err(|error| error.user_message().to_string())
+    let item = db::insert_file_item(&conn, text, path.to_string())
+        .map_err(|error| error.user_message().to_string())?;
+    let metadata = crate::files::import_metadata_from_details(&item.id, &details, hash);
+    db::insert_import_metadata(&conn, &metadata)
+        .map_err(|error| error.user_message().to_string())?;
+    Ok(item)
 }
 
 fn validate_file_import_path(path: &str) -> Result<&str, String> {
@@ -127,10 +138,7 @@ fn folder_scan_io_error_message(error: &Error) -> String {
     }
 }
 
-pub fn ingest_files_once_in_state(
-    state: &AppState,
-    files: Vec<PathBuf>,
-) -> FolderIngestResult {
+pub fn ingest_files_once_in_state(state: &AppState, files: Vec<PathBuf>) -> FolderIngestResult {
     let mut items = Vec::new();
     let mut failed_count = 0;
 
@@ -239,10 +247,7 @@ pub fn snooze_reminder_in_state(
     db::snooze_reminder(&conn, &input.reminder_id, input.remind_at)
 }
 
-pub fn list_due_reminders_in_state(
-    state: &AppState,
-    now: String,
-) -> AppResult<Vec<DueReminder>> {
+pub fn list_due_reminders_in_state(state: &AppState, now: String) -> AppResult<Vec<DueReminder>> {
     let conn = lock_conn(state)?;
     db::list_due_reminders(&conn, &now)
 }
@@ -260,10 +265,7 @@ pub fn get_settings_in_state(state: &AppState) -> AppResult<AppSettings> {
     db::get_app_settings(&conn)
 }
 
-pub fn save_settings_in_state(
-    state: &AppState,
-    settings: AppSettings,
-) -> AppResult<AppSettings> {
+pub fn save_settings_in_state(state: &AppState, settings: AppSettings) -> AppResult<AppSettings> {
     let conn = lock_conn(state)?;
     db::save_app_settings(&conn, &settings)
 }
@@ -403,6 +405,14 @@ pub fn list_hydrated_items(state: State<'_, AppState>) -> Result<Vec<HydratedInb
 }
 
 #[tauri::command]
+pub fn list_import_metadata(
+    state: State<'_, AppState>,
+    item_id: String,
+) -> Result<Vec<ImportMetadata>, String> {
+    list_import_metadata_in_state(&state, item_id).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
 pub fn search_items(
     state: State<'_, AppState>,
     query: String,
@@ -425,16 +435,12 @@ pub fn process_hydrated_item(
 }
 
 #[tauri::command]
-pub fn process_all_pending(
-    state: State<'_, AppState>,
-) -> Result<ProcessingBatchResult, String> {
+pub fn process_all_pending(state: State<'_, AppState>) -> Result<ProcessingBatchResult, String> {
     process_all_pending_in_state(&state).map_err(|error| error.user_message().to_string())
 }
 
 #[tauri::command]
-pub fn retry_failed_items(
-    state: State<'_, AppState>,
-) -> Result<ProcessingBatchResult, String> {
+pub fn retry_failed_items(state: State<'_, AppState>) -> Result<ProcessingBatchResult, String> {
     retry_failed_items_in_state(&state).map_err(|error| error.user_message().to_string())
 }
 
@@ -618,7 +624,10 @@ mod tests {
 
     #[test]
     fn rejects_blank_file_import_path_before_reading_metadata() {
-        assert_eq!(validate_file_import_path("   ").unwrap_err(), "File path is required.");
+        assert_eq!(
+            validate_file_import_path("   ").unwrap_err(),
+            "File path is required."
+        );
     }
 
     #[test]

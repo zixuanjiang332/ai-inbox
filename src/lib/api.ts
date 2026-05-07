@@ -9,6 +9,7 @@ import type {
   BackendDueReminder,
   BackendFolderIngestResult,
   BackendHydratedInboxItem,
+  BackendImportMetadata,
   BackendInboxItem,
   BackendProcessingBatchResult,
   CreateReminderInput,
@@ -16,6 +17,7 @@ import type {
   DueReminder,
   FolderIngestResult,
   InboxItem,
+  ImportMetadata,
   ProcessingBatchResult,
   Reminder,
   Todo,
@@ -129,6 +131,22 @@ function fromBackendSettings(settings: BackendAppSettings): AppSettings {
   };
 }
 
+function fromBackendImportMetadata(metadata: BackendImportMetadata): ImportMetadata {
+  return {
+    id: metadata.id,
+    itemId: metadata.item_id,
+    sourceKind: metadata.source_kind,
+    path: metadata.path,
+    fileName: metadata.file_name,
+    extension: metadata.extension,
+    sizeBytes: metadata.size_bytes,
+    modifiedAt: metadata.modified_at,
+    contentHash: metadata.content_hash,
+    importedAt: metadata.imported_at,
+    duplicateOfItemId: metadata.duplicate_of_item_id,
+  };
+}
+
 function toBackendSettings(settings: AppSettings): BackendAppSettings {
   return {
     provider_mode: settings.providerMode,
@@ -184,6 +202,11 @@ export async function ingestFolderOnce(path: string): Promise<FolderIngestResult
     items: result.items.map(fromBackendItem),
     failedCount: result.failed_count,
   };
+}
+
+export async function listImportMetadata(itemId: string): Promise<ImportMetadata[]> {
+  const metadata = await invoke<BackendImportMetadata[]>("list_import_metadata", { itemId });
+  return metadata.map(fromBackendImportMetadata);
 }
 
 export async function previewNotification(title: string, body: string): Promise<void> {

@@ -6,6 +6,7 @@ import {
   fromBackendHydratedItem,
   getSettings,
   ingestFolderOnce,
+  listImportMetadata,
   listDueReminders,
   listHydratedItems,
   markReminderSent,
@@ -119,6 +120,31 @@ describe("ingestFolderOnce", () => {
         },
       ],
     });
+  });
+});
+
+describe("listImportMetadata", () => {
+  it("maps import metadata from backend rows", async () => {
+    vi.mocked(invoke).mockResolvedValue([
+      {
+        id: "meta-1",
+        item_id: "item-1",
+        source_kind: "file",
+        path: "C:/tmp/report.txt",
+        file_name: "report.txt",
+        extension: "txt",
+        size_bytes: 12,
+        modified_at: "2026-05-07T10:00:00Z",
+        content_hash: "hash-a",
+        imported_at: "2026-05-07T10:01:00Z",
+        duplicate_of_item_id: null,
+      },
+    ]);
+
+    await expect(listImportMetadata("item-1")).resolves.toEqual([
+      expect.objectContaining({ itemId: "item-1", fileName: "report.txt" }),
+    ]);
+    expect(invoke).toHaveBeenCalledWith("list_import_metadata", { itemId: "item-1" });
   });
 });
 
