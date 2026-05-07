@@ -92,20 +92,16 @@ pub fn create_file_item_in_state(state: &AppState, path: String) -> Result<Inbox
         .map_err(|error| file_import_io_error_message(&error))?;
     let details = crate::files::read_file_details(Path::new(path))
         .map_err(|error| file_import_io_error_message(&error))?;
-    let hash = std::fs::read(path)
-        .ok()
-        .map(|bytes| crate::files::content_hash(&bytes));
+    let hash = crate::files::content_hash_for_file(Path::new(path))
+        .map_err(|error| file_import_io_error_message(&error))?;
     let conn = state.conn.lock().map_err(|_| {
         crate::errors::AppError::InvalidRequest("Database connection is unavailable".to_string())
             .user_message()
             .to_string()
     })?;
-    let item = db::insert_file_item(&conn, text, path.to_string())
-        .map_err(|error| error.user_message().to_string())?;
-    let metadata = crate::files::import_metadata_from_details(&item.id, &details, hash);
-    db::insert_import_metadata(&conn, &metadata)
-        .map_err(|error| error.user_message().to_string())?;
-    Ok(item)
+    let metadata = crate::files::import_metadata_from_details("", &details, Some(hash));
+    db::insert_file_item_with_import_metadata(&conn, text, path.to_string(), metadata)
+        .map_err(|error| error.user_message().to_string())
 }
 
 fn validate_file_import_path(path: &str) -> Result<&str, String> {

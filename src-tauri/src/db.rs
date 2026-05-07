@@ -124,33 +124,114 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
         CREATE TABLE IF NOT EXISTS watched_folders (
             id TEXT PRIMARY KEY,
             path TEXT NOT NULL UNIQUE,
-            label TEXT,
             enabled INTEGER NOT NULL DEFAULT 1,
+            last_scan_at TEXT,
+            last_error TEXT,
+            imported_count INTEGER NOT NULL DEFAULT 0,
+            failed_count INTEGER NOT NULL DEFAULT 0,
+            duplicate_count INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL,
-            last_scanned_at TEXT
+            updated_at TEXT NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS assistant_actions (
             id TEXT PRIMARY KEY,
-            action TEXT NOT NULL UNIQUE,
             title TEXT NOT NULL,
-            description TEXT,
-            created_at TEXT NOT NULL
+            description TEXT NOT NULL DEFAULT '',
+            action_kind TEXT NOT NULL,
+            prompt_template TEXT NOT NULL,
+            default_scope TEXT NOT NULL DEFAULT 'item',
+            requires_provider INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS assistant_action_history (
             id TEXT PRIMARY KEY,
             action_id TEXT REFERENCES assistant_actions(id) ON DELETE SET NULL,
-            item_id TEXT REFERENCES inbox_items(id) ON DELETE SET NULL,
-            input TEXT,
+            action_kind TEXT NOT NULL,
+            status TEXT NOT NULL,
+            input TEXT NOT NULL DEFAULT '',
             output TEXT,
+            item_ids_json TEXT NOT NULL DEFAULT '[]',
+            error_message TEXT,
+            provider_used TEXT,
             created_at TEXT NOT NULL
         );
 
         PRAGMA user_version = 3;
         "#,
     )?;
+    ensure_column(conn, "watched_folders", "last_scan_at", "TEXT")?;
+    ensure_column(conn, "watched_folders", "last_error", "TEXT")?;
+    ensure_column(
+        conn,
+        "watched_folders",
+        "imported_count",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
+    ensure_column(
+        conn,
+        "watched_folders",
+        "failed_count",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
+    ensure_column(
+        conn,
+        "watched_folders",
+        "duplicate_count",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
+    ensure_column(
+        conn,
+        "assistant_actions",
+        "action_kind",
+        "TEXT NOT NULL DEFAULT ''",
+    )?;
+    ensure_column(
+        conn,
+        "assistant_actions",
+        "prompt_template",
+        "TEXT NOT NULL DEFAULT ''",
+    )?;
+    ensure_column(
+        conn,
+        "assistant_actions",
+        "default_scope",
+        "TEXT NOT NULL DEFAULT 'item'",
+    )?;
+    ensure_column(
+        conn,
+        "assistant_actions",
+        "requires_provider",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
+    ensure_column(
+        conn,
+        "assistant_actions",
+        "updated_at",
+        "TEXT NOT NULL DEFAULT ''",
+    )?;
+    ensure_column(
+        conn,
+        "assistant_action_history",
+        "action_kind",
+        "TEXT NOT NULL DEFAULT ''",
+    )?;
+    ensure_column(
+        conn,
+        "assistant_action_history",
+        "status",
+        "TEXT NOT NULL DEFAULT ''",
+    )?;
+    ensure_column(
+        conn,
+        "assistant_action_history",
+        "item_ids_json",
+        "TEXT NOT NULL DEFAULT '[]'",
+    )?;
+    ensure_column(conn, "assistant_action_history", "error_message", "TEXT")?;
+    ensure_column(conn, "assistant_action_history", "provider_used", "TEXT")?;
     Ok(())
 }
 
@@ -174,6 +255,7 @@ pub fn insert_text_item(conn: &Connection, input: CreateTextItem) -> AppResult<I
     insert_inbox_item(conn, &input.text, input.source_type, source_label, None)
 }
 
+#[allow(dead_code)]
 pub fn insert_file_item(
     conn: &Connection,
     capture_text: String,
@@ -194,11 +276,67 @@ pub fn insert_file_item(
     )
 }
 
+pub fn insert_file_item_with_import_metadata(
+    conn: &Connection,
+    capture_text: String,
+    file_path: String,
+    mut metadata: ImportMetadata,
+) -> AppResult<InboxItem> {
+    if file_path.trim().is_empty() {
+        return Err(AppError::InvalidRequest(
+            "File path cannot be empty".to_string(),
+        ));
+    }
+
+    let tx = conn.unchecked_transaction()?;
+    let item = insert_inbox_item_in_tx(
+        &tx,
+        &capture_text,
+        SourceType::File,
+        "File".to_string(),
+        Some(file_path),
+    )?;
+    metadata.item_id = item.id.clone();
+    insert_import_metadata_in_tx(&tx, &metadata)?;
+    tx.commit()?;
+
+    Ok(item)
+}
+
+#[allow(dead_code)]
 pub fn insert_import_metadata(
     conn: &Connection,
     metadata: &ImportMetadata,
 ) -> AppResult<ImportMetadata> {
     conn.execute(
+        r#"
+        INSERT INTO import_sources (
+            id, item_id, source_kind, path, file_name, extension, size_bytes, modified_at,
+            content_hash, imported_at, duplicate_of_item_id
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+        "#,
+        params![
+            metadata.id.as_str(),
+            metadata.item_id.as_str(),
+            metadata.source_kind.as_str(),
+            metadata.path.as_deref(),
+            metadata.file_name.as_deref(),
+            metadata.extension.as_deref(),
+            metadata.size_bytes,
+            metadata.modified_at.as_deref(),
+            metadata.content_hash.as_deref(),
+            metadata.imported_at.as_str(),
+            metadata.duplicate_of_item_id.as_deref()
+        ],
+    )?;
+    Ok(metadata.clone())
+}
+
+fn insert_import_metadata_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    metadata: &ImportMetadata,
+) -> AppResult<ImportMetadata> {
+    tx.execute(
         r#"
         INSERT INTO import_sources (
             id, item_id, source_kind, path, file_name, extension, size_bytes, modified_at,
@@ -294,6 +432,20 @@ fn insert_inbox_item(
     source_label: String,
     file_path: Option<String>,
 ) -> AppResult<InboxItem> {
+    let tx = conn.unchecked_transaction()?;
+    let item = insert_inbox_item_in_tx(&tx, text, source_type, source_label, file_path)?;
+    tx.commit()?;
+
+    Ok(item)
+}
+
+fn insert_inbox_item_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    text: &str,
+    source_type: SourceType,
+    source_label: String,
+    file_path: Option<String>,
+) -> AppResult<InboxItem> {
     let text = text.trim();
     if text.is_empty() {
         return Err(AppError::InvalidRequest(
@@ -326,7 +478,6 @@ fn insert_inbox_item(
         last_processed_at: None,
     };
 
-    let tx = conn.unchecked_transaction()?;
     tx.execute(
         r#"
         INSERT INTO inbox_items (
@@ -361,7 +512,6 @@ fn insert_inbox_item(
             item.original_text.as_str()
         ],
     )?;
-    tx.commit()?;
 
     Ok(item)
 }
@@ -1035,6 +1185,7 @@ mod tests {
     use crate::models::{
         Enrichment, ImportMetadata, ReminderSuggestion, SourceType, TodoSuggestion,
     };
+    use std::collections::HashSet;
 
     fn setup_test_db() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
@@ -1074,6 +1225,26 @@ mod tests {
         )
         .unwrap()
             == 1
+    }
+
+    fn table_columns(conn: &Connection, table_name: &str) -> HashSet<String> {
+        let mut stmt = conn
+            .prepare(&format!("PRAGMA table_info({table_name})"))
+            .unwrap();
+        let columns = stmt
+            .query_map([], |row| row.get::<_, String>(1))
+            .unwrap();
+        columns.map(|column| column.unwrap()).collect()
+    }
+
+    fn assert_table_has_columns(conn: &Connection, table_name: &str, expected: &[&str]) {
+        let columns = table_columns(conn, table_name);
+        for column in expected {
+            assert!(
+                columns.contains(*column),
+                "{table_name} should include column {column}; got {columns:?}"
+            );
+        }
     }
 
     #[test]
@@ -1143,6 +1314,84 @@ mod tests {
 
         assert_eq!(found.item_id, item.id);
         assert_eq!(found.file_name.as_deref(), Some("report.txt"));
+    }
+
+    #[test]
+    fn v3_migration_creates_watched_folder_and_assistant_contract_columns() {
+        let conn = setup_test_db();
+
+        assert_table_has_columns(
+            &conn,
+            "watched_folders",
+            &[
+                "id",
+                "path",
+                "enabled",
+                "last_scan_at",
+                "last_error",
+                "imported_count",
+                "failed_count",
+                "duplicate_count",
+                "created_at",
+                "updated_at",
+            ],
+        );
+        assert_table_has_columns(
+            &conn,
+            "assistant_actions",
+            &[
+                "id",
+                "title",
+                "description",
+                "action_kind",
+                "prompt_template",
+                "default_scope",
+                "requires_provider",
+                "created_at",
+                "updated_at",
+            ],
+        );
+        assert_table_has_columns(
+            &conn,
+            "assistant_action_history",
+            &[
+                "id",
+                "action_id",
+                "action_kind",
+                "status",
+                "input",
+                "output",
+                "item_ids_json",
+                "error_message",
+                "provider_used",
+                "created_at",
+            ],
+        );
+    }
+
+    #[test]
+    fn file_item_and_import_metadata_insert_rolls_back_together() {
+        let conn = setup_test_db();
+        let existing = insert_file_item(
+            &conn,
+            "Existing report".to_string(),
+            "C:/tmp/existing.txt".to_string(),
+        )
+        .unwrap();
+        let duplicate_id_metadata =
+            sample_import_metadata(existing.id.clone(), Some("hash-a".to_string()));
+        insert_import_metadata(&conn, &duplicate_id_metadata).unwrap();
+
+        let result = insert_file_item_with_import_metadata(
+            &conn,
+            "New report".to_string(),
+            "C:/tmp/new-report.txt".to_string(),
+            sample_import_metadata("will-be-replaced".to_string(), Some("hash-b".to_string())),
+        );
+
+        assert!(result.is_err());
+        assert_eq!(list_items(&conn).unwrap().len(), 1);
+        assert!(find_import_by_hash(&conn, "hash-b").unwrap().is_none());
     }
 
     #[test]

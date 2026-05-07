@@ -90,6 +90,11 @@ pub fn content_hash(bytes: &[u8]) -> String {
     format!("{digest:x}")
 }
 
+pub fn content_hash_for_file(path: &Path) -> std::io::Result<String> {
+    let bytes = std::fs::read(path)?;
+    Ok(content_hash(&bytes))
+}
+
 pub fn import_metadata_from_details(
     item_id: &str,
     details: &FileDetails,
@@ -144,6 +149,22 @@ mod tests {
     fn computes_stable_hash_for_file_bytes() {
         assert_eq!(content_hash(b"hello"), content_hash(b"hello"));
         assert_ne!(content_hash(b"hello"), content_hash(b"world"));
+    }
+
+    #[test]
+    fn content_hash_for_file_reports_read_errors() {
+        let path = std::env::temp_dir().join(format!(
+            "ai-inbox-missing-hash-file-{}-{}.txt",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+
+        let error = content_hash_for_file(&path).unwrap_err();
+
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
     }
 
     #[test]
