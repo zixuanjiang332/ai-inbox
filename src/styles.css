@@ -448,6 +448,12 @@ select {
   font-weight: 700;
 }
 
+.settings-field {
+  display: grid;
+  gap: 6px;
+  font-weight: 700;
+}
+
 .settings-section input[type="url"]:disabled,
 .settings-section input[type="text"]:disabled,
 .settings-section input[type="password"]:disabled {
@@ -498,9 +504,49 @@ select {
   font-weight: 600;
 }
 
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+
 .toggle-row input {
   width: 16px;
   height: 16px;
+  padding: 0;
+}
+
+.settings-watch-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+.settings-watch-path {
+  flex: 1 1 220px;
+}
+
+.settings-status {
+  margin: 0;
+}
+
+.settings-status-error {
+  color: #991b1b;
+}
+
+.settings-status-info {
+  color: #1e3a8a;
+}
+
+.settings-status-success {
+  color: #166534;
+}
+
+.settings-folder-list {
+  margin: 0;
+  padding-left: 20px;
 }
 
 @media (max-width: 640px) {

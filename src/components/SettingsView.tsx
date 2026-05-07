@@ -1,15 +1,25 @@
 import { FolderPlus, FolderSearch } from "lucide-react";
 import { type FormEvent, useState } from "react";
+import type { LanguagePreference } from "../i18n/language";
+import { useI18n } from "../i18n/useI18n";
 import { ingestFolderOnce, validateWatchFolder } from "../lib/api";
 import type { FolderIngestResult } from "../lib/types";
+import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  HelpCard,
+  Input,
+  Select,
+  Tabs,
+} from "./ui";
 
-const aiModes = [
-  { label: "Basic", value: "basic" },
-  { label: "OpenAI-compatible API", value: "open_ai_compatible" },
-  { label: "Ollama local endpoint", value: "ollama" },
-] as const;
+const aiModeValues = ["basic", "open_ai_compatible", "ollama"] as const;
 
-type AiMode = (typeof aiModes)[number]["value"];
+type AiMode = (typeof aiModeValues)[number];
 type WatchFolderStatus = {
   kind: "error" | "info" | "success";
   message: string;
@@ -24,6 +34,7 @@ function errorMessage(error: unknown): string {
 }
 
 export default function SettingsView({ onScanWatchFolder = ingestFolderOnce }: SettingsViewProps) {
+  const { preference, setPreference, t } = useI18n();
   const [aiMode, setAiMode] = useState<AiMode>("basic");
   const [localOnly, setLocalOnly] = useState(true);
   const [sendForEnrichment, setSendForEnrichment] = useState(false);
@@ -32,9 +43,17 @@ export default function SettingsView({ onScanWatchFolder = ingestFolderOnce }: S
   const [watchFolderStatus, setWatchFolderStatus] = useState<WatchFolderStatus | null>(null);
   const [isValidatingWatchFolder, setIsValidatingWatchFolder] = useState(false);
   const [isScanningWatchFolder, setIsScanningWatchFolder] = useState(false);
-  const activeModeLabel = aiModes.find((mode) => mode.value === aiMode)?.label ?? "Basic";
+  const aiModeOptions = [
+    { label: t("settings.aiMode.basic"), value: "basic" },
+    { label: t("settings.aiMode.openai"), value: "open_ai_compatible" },
+    { label: t("settings.aiMode.ollama"), value: "ollama" },
+  ] as const;
+  const activeModeLabel =
+    aiModeOptions.find((mode) => mode.value === aiMode)?.label ?? t("settings.aiMode.basic");
   const watchFolderCountLabel =
-    watchedFolders.length === 0 ? "None" : `${watchedFolders.length} added`;
+    watchedFolders.length === 0
+      ? t("settings.watch.none")
+      : t("settings.watch.count", { count: watchedFolders.length });
   const canScanWatchFolder = watchFolderPath.trim().length > 0 && !isScanningWatchFolder;
 
   function handleLocalOnlyChange(enabled: boolean) {
@@ -47,7 +66,7 @@ export default function SettingsView({ onScanWatchFolder = ingestFolderOnce }: S
   async function handleAddWatchFolder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setIsValidatingWatchFolder(true);
-    setWatchFolderStatus({ kind: "info", message: "Checking folder" });
+    setWatchFolderStatus({ kind: "info", message: t("settings.watch.checkingFolder") });
 
     try {
       const normalizedPath = await validateWatchFolder(watchFolderPath);
@@ -55,7 +74,7 @@ export default function SettingsView({ onScanWatchFolder = ingestFolderOnce }: S
         current.includes(normalizedPath) ? current : [...current, normalizedPath],
       );
       setWatchFolderPath("");
-      setWatchFolderStatus({ kind: "success", message: "Folder added" });
+      setWatchFolderStatus({ kind: "success", message: t("settings.watch.folderAdded") });
     } catch (error) {
       setWatchFolderStatus({ kind: "error", message: errorMessage(error) });
     } finally {
@@ -65,16 +84,24 @@ export default function SettingsView({ onScanWatchFolder = ingestFolderOnce }: S
 
   async function handleScanWatchFolder() {
     setIsScanningWatchFolder(true);
-    setWatchFolderStatus({ kind: "info", message: "Scanning folder" });
+    setWatchFolderStatus({ kind: "info", message: t("settings.watch.scanningFolder") });
 
     try {
       const result = await onScanWatchFolder(watchFolderPath);
-      const itemLabel = result.items.length === 1 ? "item" : "items";
-      const failureMessage =
-        result.failedCount > 0 ? `, ${result.failedCount} failed` : "";
+      const message =
+        result.failedCount > 0
+          ? result.items.length === 1
+            ? t("settings.watch.importedOneWithFailures", { failed: result.failedCount })
+            : t("settings.watch.importedWithFailures", {
+                count: result.items.length,
+                failed: result.failedCount,
+              })
+          : result.items.length === 1
+            ? t("settings.watch.importedOne")
+            : t("settings.watch.imported", { count: result.items.length });
       setWatchFolderStatus({
         kind: "success",
-        message: `Imported ${result.items.length} ${itemLabel}${failureMessage}`,
+        message,
       });
     } catch (error) {
       setWatchFolderStatus({ kind: "error", message: errorMessage(error) });
@@ -85,168 +112,166 @@ export default function SettingsView({ onScanWatchFolder = ingestFolderOnce }: S
 
   return (
     <div className="settings-grid">
-      <section className="settings-section" aria-labelledby="ai-mode-heading">
-        <div className="settings-section-header">
-          <h2 id="ai-mode-heading">AI mode</h2>
-          <span>{activeModeLabel}</span>
-        </div>
-        <div className="segmented-control" aria-label="AI mode">
-          {aiModes.map((mode) => (
-            <label
-              className={aiMode === mode.value ? "active" : ""}
-              key={mode.value}
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("settings.language.title")}</CardTitle>
+          <CardDescription>{t("settings.language.description")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <label className="settings-field">
+            {t("settings.language.current")}
+            <Select
+              value={preference}
+              onChange={(event) => setPreference(event.target.value as LanguagePreference)}
             >
-              <input
-                type="radio"
-                name="ai-mode"
-                value={mode.value}
-                checked={aiMode === mode.value}
-                onChange={() => setAiMode(mode.value)}
-              />
-              {mode.label}
-            </label>
-          ))}
-        </div>
-      </section>
+              <option value="system">{t("settings.language.system")}</option>
+              <option value="zh-CN">{t("settings.language.zh")}</option>
+              <option value="en-US">{t("settings.language.en")}</option>
+            </Select>
+          </label>
+        </CardContent>
+      </Card>
 
-      <section className="settings-section" aria-labelledby="provider-heading">
-        <div className="settings-section-header">
-          <h2 id="provider-heading">Provider</h2>
-          <span>{localOnly ? "Local only" : "Configured"}</span>
-        </div>
-        <label>
-          Base URL
-          <input
-            type="url"
-            placeholder="https://api.example.com/v1 or http://localhost:11434/v1"
-            disabled={localOnly}
-          />
-        </label>
-        <label>
-          Model
-          <input
-            type="text"
-            placeholder="gpt-4o-mini, deepseek-chat, qwen-plus, llama3.1"
-            disabled={localOnly}
-          />
-        </label>
-        <label>
-          API key
-          <input type="password" placeholder="Stored by the desktop app" disabled={localOnly} />
-        </label>
-      </section>
+      <HelpCard
+        id="settings-privacy"
+        title={t("help.settings.title")}
+        body={t("help.settings.body")}
+        actions={[t("help.settings.action1"), t("help.settings.action2")]}
+      />
 
-      <section className="settings-section" aria-labelledby="privacy-heading">
-        <div className="settings-section-header">
-          <h2 id="privacy-heading">Privacy</h2>
-          <span>Capture handling</span>
-        </div>
-        <label className="toggle-row">
-          <input
-            type="checkbox"
-            checked={localOnly}
-            onChange={(event) => handleLocalOnlyChange(event.target.checked)}
+      <Card>
+        <CardHeader className="settings-section-header">
+          <CardTitle>{t("settings.aiMode.title")}</CardTitle>
+          <span>{activeModeLabel}</span>
+        </CardHeader>
+        <CardContent>
+          <Tabs
+            label={t("settings.aiMode.title")}
+            name="ai-mode"
+            options={aiModeOptions}
+            value={aiMode}
+            onChange={setAiMode}
           />
-          <span>Local-only mode</span>
-        </label>
-        <label className="toggle-row">
-          <input
-            type="checkbox"
-            checked={!localOnly && sendForEnrichment}
-            disabled={localOnly}
-            onChange={(event) => setSendForEnrichment(event.target.checked)}
-          />
-          <span>Send captured text to provider</span>
-        </label>
-        <label className="toggle-row">
-          <input type="checkbox" defaultChecked />
-          <span>Keep original captures on this device</span>
-        </label>
-      </section>
+        </CardContent>
+      </Card>
 
-      <section className="settings-section" aria-labelledby="watched-folders-heading">
-        <div className="settings-section-header">
-          <h2 id="watched-folders-heading">Watched folders</h2>
-          <span>{watchFolderCountLabel}</span>
-        </div>
-        <form
-          onSubmit={handleAddWatchFolder}
-          style={{ alignItems: "end", display: "flex", flexWrap: "wrap", gap: 8 }}
-        >
-          <label style={{ flex: "1 1 220px" }}>
-            Folder path
-            <input
-              type="text"
-              placeholder="C:\\Users\\PC\\Inbox"
-              value={watchFolderPath}
-              onChange={(event) => setWatchFolderPath(event.target.value)}
+      <Card>
+        <CardHeader className="settings-section-header">
+          <CardTitle>{t("settings.provider.title")}</CardTitle>
+          <span>
+            {localOnly ? t("settings.provider.localOnly") : t("settings.provider.configured")}
+          </span>
+        </CardHeader>
+        <CardContent>
+          <label className="settings-field">
+            {t("settings.provider.baseUrl")}
+            <Input
+              type="url"
+              placeholder={t("settings.provider.baseUrlPlaceholder")}
+              disabled={localOnly}
             />
           </label>
-          <button
-            type="submit"
-            disabled={isValidatingWatchFolder}
-            style={{
-              alignItems: "center",
-              background: "#1f2937",
-              border: "1px solid #1f2937",
-              borderRadius: 8,
-              color: "#ffffff",
-              cursor: isValidatingWatchFolder ? "not-allowed" : "pointer",
-              display: "inline-flex",
-              flex: "0 0 auto",
-              gap: 8,
-              justifyContent: "center",
-              minHeight: 42,
-              opacity: isValidatingWatchFolder ? 0.65 : 1,
-              padding: "9px 12px",
-            }}
-          >
-            <FolderPlus aria-hidden="true" focusable="false" size={16} />
-            {isValidatingWatchFolder ? "Checking" : "Add folder"}
-          </button>
-          <button
-            type="button"
-            disabled={!canScanWatchFolder}
-            onClick={handleScanWatchFolder}
-            style={{
-              alignItems: "center",
-              background: "#ffffff",
-              border: "1px solid #cbd5e1",
-              borderRadius: 8,
-              color: "#1f2937",
-              cursor: canScanWatchFolder ? "pointer" : "not-allowed",
-              display: "inline-flex",
-              flex: "0 0 auto",
-              gap: 8,
-              justifyContent: "center",
-              minHeight: 42,
-              opacity: canScanWatchFolder ? 1 : 0.65,
-              padding: "9px 12px",
-            }}
-          >
-            <FolderSearch aria-hidden="true" focusable="false" size={16} />
-            {isScanningWatchFolder ? "Scanning" : "Scan folder now"}
-          </button>
-        </form>
-        {watchFolderStatus ? (
-          <p
-            role={watchFolderStatus.kind === "error" ? "alert" : "status"}
-            style={{
-              color: watchFolderStatus.kind === "error" ? "#991b1b" : "#166534",
-              margin: 0,
-            }}
-          >
-            {watchFolderStatus.message}
-          </p>
-        ) : null}
-        {watchedFolders.length > 0 ? (
-          <ul aria-label="Watched folders" style={{ margin: 0, paddingLeft: 20 }}>
-            {watchedFolders.map((folder) => (
-              <li key={folder}>{folder}</li>
-            ))}
-          </ul>
-        ) : null}
-      </section>
+          <label className="settings-field">
+            {t("settings.provider.model")}
+            <Input
+              type="text"
+              placeholder={t("settings.provider.modelPlaceholder")}
+              disabled={localOnly}
+            />
+          </label>
+          <label className="settings-field">
+            {t("settings.provider.apiKey")}
+            <Input
+              type="password"
+              placeholder={t("settings.provider.apiKeyPlaceholder")}
+              disabled={localOnly}
+            />
+          </label>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="settings-section-header">
+          <CardTitle>{t("settings.privacy.title")}</CardTitle>
+          <span>{t("settings.privacy.captureHandling")}</span>
+        </CardHeader>
+        <CardContent>
+          <label className="toggle-row">
+            <Input
+              type="checkbox"
+              checked={localOnly}
+              onChange={(event) => handleLocalOnlyChange(event.target.checked)}
+            />
+            <span>{t("settings.privacy.localOnly")}</span>
+          </label>
+          <label className="toggle-row">
+            <Input
+              type="checkbox"
+              checked={!localOnly && sendForEnrichment}
+              disabled={localOnly}
+              onChange={(event) => setSendForEnrichment(event.target.checked)}
+            />
+            <span>{t("settings.privacy.sendToProvider")}</span>
+          </label>
+          <label className="toggle-row">
+            <Input type="checkbox" defaultChecked />
+            <span>{t("settings.privacy.keepOriginal")}</span>
+          </label>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="settings-section-header">
+          <CardTitle>{t("settings.watch.title")}</CardTitle>
+          <span>{watchFolderCountLabel}</span>
+        </CardHeader>
+        <CardContent>
+          <form className="settings-watch-form" onSubmit={handleAddWatchFolder}>
+            <label className="settings-field settings-watch-path">
+              {t("settings.watch.folderPath")}
+              <Input
+                type="text"
+                placeholder={t("settings.watch.folderPathPlaceholder")}
+                value={watchFolderPath}
+                onChange={(event) => setWatchFolderPath(event.target.value)}
+              />
+            </label>
+            <Button
+              type="submit"
+              disabled={isValidatingWatchFolder}
+              icon={<FolderPlus aria-hidden="true" focusable="false" size={16} />}
+            >
+              {isValidatingWatchFolder
+                ? t("settings.watch.checking")
+                : t("settings.watch.addFolder")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!canScanWatchFolder}
+              onClick={handleScanWatchFolder}
+              icon={<FolderSearch aria-hidden="true" focusable="false" size={16} />}
+            >
+              {isScanningWatchFolder ? t("settings.watch.scanning") : t("settings.watch.scanNow")}
+            </Button>
+          </form>
+          {watchFolderStatus ? (
+            <p
+              className={`settings-status settings-status-${watchFolderStatus.kind}`}
+              role={watchFolderStatus.kind === "error" ? "alert" : "status"}
+            >
+              {watchFolderStatus.message}
+            </p>
+          ) : null}
+          {watchedFolders.length > 0 ? (
+            <ul className="settings-folder-list" aria-label={t("settings.watch.title")}>
+              {watchedFolders.map((folder) => (
+                <li key={folder}>{folder}</li>
+              ))}
+            </ul>
+          ) : null}
+        </CardContent>
+      </Card>
     </div>
   );
 }

@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsView from "../components/SettingsView";
 import { ingestFolderOnce, validateWatchFolder } from "../lib/api";
+import { renderWithI18n } from "../test/renderWithI18n";
 
 vi.mock("../lib/api", () => ({
   ingestFolderOnce: vi.fn(),
@@ -15,7 +16,7 @@ beforeEach(() => {
 
 describe("SettingsView", () => {
   it("uses native radio inputs for AI mode choices", () => {
-    render(<SettingsView />);
+    renderWithI18n(<SettingsView />);
 
     expect(screen.getByRole("radio", { name: "OpenAI-compatible API" })).toHaveAttribute(
       "type",
@@ -28,7 +29,7 @@ describe("SettingsView", () => {
   });
 
   it("clears provider sending when local-only mode is turned back on", async () => {
-    render(<SettingsView />);
+    renderWithI18n(<SettingsView />);
 
     const localOnly = screen.getByLabelText("Local-only mode");
     const sendToProvider = screen.getByLabelText("Send captured text to provider");
@@ -48,7 +49,7 @@ describe("SettingsView", () => {
 
   it("validates and adds a watched folder", async () => {
     vi.mocked(validateWatchFolder).mockResolvedValue("C:/Users/PC/Inbox");
-    render(<SettingsView />);
+    renderWithI18n(<SettingsView />);
 
     await userEvent.type(screen.getByLabelText("Folder path"), " C:/Users/PC/Inbox ");
     await userEvent.click(screen.getByRole("button", { name: "Add folder" }));
@@ -60,7 +61,7 @@ describe("SettingsView", () => {
 
   it("shows watched folder validation errors", async () => {
     vi.mocked(validateWatchFolder).mockRejectedValue("Watch folder path cannot be empty");
-    render(<SettingsView />);
+    renderWithI18n(<SettingsView />);
 
     await userEvent.click(screen.getByRole("button", { name: "Add folder" }));
 
@@ -93,7 +94,7 @@ describe("SettingsView", () => {
       ],
       failedCount: 0,
     });
-    render(<SettingsView />);
+    renderWithI18n(<SettingsView />);
 
     await userEvent.type(screen.getByLabelText("Folder path"), "C:/Users/PC/Inbox");
     await userEvent.click(screen.getByRole("button", { name: "Scan folder now" }));
@@ -144,7 +145,7 @@ describe("SettingsView", () => {
       ],
       failedCount: 1,
     });
-    render(<SettingsView />);
+    renderWithI18n(<SettingsView />);
 
     await userEvent.type(screen.getByLabelText("Folder path"), "C:/Users/PC/Inbox");
     await userEvent.click(screen.getByRole("button", { name: "Scan folder now" }));
@@ -155,8 +156,28 @@ describe("SettingsView", () => {
   });
 
   it("disables folder scanning when the path is empty", () => {
-    render(<SettingsView />);
+    renderWithI18n(<SettingsView />);
 
     expect(screen.getByRole("button", { name: "Scan folder now" })).toBeDisabled();
+  });
+
+  it("switches language preference from Settings", async () => {
+    renderWithI18n(<SettingsView />, {
+      languagePreference: "en-US",
+      systemLanguage: "en-US",
+    });
+
+    await userEvent.selectOptions(screen.getByLabelText("Current language"), "zh-CN");
+
+    expect(screen.getByRole("heading", { name: "语言" })).toBeInTheDocument();
+    expect(window.localStorage.getItem("ai-inbox.language-preference")).toBe("zh-CN");
+  });
+
+  it("shows Chinese watched-folder labels", () => {
+    renderWithI18n(<SettingsView />, { languagePreference: "zh-CN" });
+
+    expect(screen.getByLabelText("文件夹路径")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "添加文件夹" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "立即扫描" })).toBeDisabled();
   });
 });
