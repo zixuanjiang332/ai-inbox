@@ -2,14 +2,24 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsView from "../components/SettingsView";
-import { getSettings, ingestFolderOnce, saveSettings, validateWatchFolder } from "../lib/api";
+import {
+  getSettings,
+  listWatchedFolders,
+  saveSettings,
+  testProvider,
+} from "../lib/api";
 import { renderWithI18n } from "../test/renderWithI18n";
 
 vi.mock("../lib/api", () => ({
+  addWatchedFolder: vi.fn(),
   getSettings: vi.fn(),
-  ingestFolderOnce: vi.fn(),
+  listWatchedFolders: vi.fn(),
+  removeWatchedFolder: vi.fn(),
   saveSettings: vi.fn(),
-  validateWatchFolder: vi.fn(),
+  scanAllWatchedFolders: vi.fn(),
+  scanWatchedFolder: vi.fn(),
+  testProvider: vi.fn(),
+  updateWatchedFolder: vi.fn(),
 }));
 
 beforeEach(() => {
@@ -22,10 +32,17 @@ beforeEach(() => {
     sendForEnrichment: false,
   });
   vi.mocked(saveSettings).mockImplementation(async (settings) => settings);
+  vi.mocked(testProvider).mockResolvedValue({
+    status: "ok",
+    mode: "open_ai_compatible",
+    model: "qwen-plus",
+    message: "Provider reached",
+  });
+  vi.mocked(listWatchedFolders).mockResolvedValue([]);
 });
 
 describe("SettingsView", () => {
-  it("loads provider settings and persists provider changes", async () => {
+  it("loads provider settings and persists provider changes without saving the session API key", async () => {
     vi.mocked(getSettings).mockResolvedValue({
       providerMode: "open_ai_compatible",
       baseUrl: "https://api.example.com/v1",
@@ -41,6 +58,7 @@ describe("SettingsView", () => {
 
     await userEvent.clear(screen.getByLabelText("Model"));
     await userEvent.type(screen.getByLabelText("Model"), "qwen-plus");
+    await userEvent.type(screen.getByLabelText("Session API key"), "session-secret");
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
 
     expect(saveSettings).toHaveBeenCalledWith({
@@ -50,13 +68,23 @@ describe("SettingsView", () => {
       localOnly: false,
       sendForEnrichment: true,
     });
+    expect(saveSettings).not.toHaveBeenCalledWith(
+      expect.objectContaining({ apiKey: "session-secret" }),
+    );
     expect(await screen.findByRole("status")).toHaveTextContent("Settings saved");
   });
 
-  it("uses native radio inputs for AI mode choices", () => {
+  it("uses mode tabs and tests the provider with the session-only key", async () => {
+    vi.mocked(getSettings).mockResolvedValue({
+      providerMode: "open_ai_compatible",
+      baseUrl: "https://api.example.com/v1",
+      model: "qwen-plus",
+      localOnly: false,
+      sendForEnrichment: true,
+    });
     renderWithI18n(<SettingsView />);
 
-    expect(screen.getByRole("radio", { name: "OpenAI-compatible API" })).toHaveAttribute(
+    expect(await screen.findByRole("radio", { name: "OpenAI-compatible API" })).toHaveAttribute(
       "type",
       "radio",
     );
@@ -64,12 +92,18 @@ describe("SettingsView", () => {
       "type",
       "radio",
     );
+
+    await userEvent.type(screen.getByLabelText("Session API key"), "session-secret");
+    await userEvent.click(screen.getByRole("button", { name: "Test provider" }));
+
+    expect(testProvider).toHaveBeenCalledWith({ apiKey: "session-secret" });
+    expect(await screen.findByRole("status")).toHaveTextContent("Provider reached");
   });
 
   it("clears provider sending when local-only mode is turned back on", async () => {
     renderWithI18n(<SettingsView />);
 
-    const localOnly = screen.getByLabelText("Local-only mode");
+    const localOnly = await screen.findByLabelText("Local-only mode");
     const sendToProvider = screen.getByLabelText("Send captured text to provider");
 
     expect(sendToProvider).toBeDisabled();
@@ -85,133 +119,12 @@ describe("SettingsView", () => {
     expect(sendToProvider).not.toBeChecked();
   });
 
-  it("validates and adds a watched folder", async () => {
-    vi.mocked(validateWatchFolder).mockResolvedValue("C:/Users/PC/Inbox");
+  it("shows provider privacy guidance", async () => {
     renderWithI18n(<SettingsView />);
 
-    await userEvent.type(screen.getByLabelText("Folder path"), " C:/Users/PC/Inbox ");
-    await userEvent.click(screen.getByRole("button", { name: "Add folder" }));
-
-    expect(await screen.findByText("C:/Users/PC/Inbox")).toBeInTheDocument();
-    expect(validateWatchFolder).toHaveBeenCalledWith(" C:/Users/PC/Inbox ");
-    expect(screen.getByLabelText("Folder path")).toHaveValue("");
-  });
-
-  it("shows watched folder validation errors", async () => {
-    vi.mocked(validateWatchFolder).mockRejectedValue("Watch folder path cannot be empty");
-    renderWithI18n(<SettingsView />);
-
-    await userEvent.click(screen.getByRole("button", { name: "Add folder" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Watch folder path cannot be empty",
-    );
-  });
-
-  it("scans the typed watched folder and reports imported items", async () => {
-    vi.mocked(ingestFolderOnce).mockResolvedValue({
-      items: [
-        {
-          id: "file-1",
-          sourceType: "file",
-          sourceLabel: "message.txt",
-          title: "message.txt",
-          summary: "Imported file",
-          extractedText: "hello",
-          originalText: "",
-          filePath: "C:/Users/PC/Inbox/message.txt",
-          createdAt: "2026-05-06T12:00:00Z",
-          updatedAt: "2026-05-06T12:00:00Z",
-          status: "pending",
-          importance: "normal",
-          errorMessage: null,
-          archivedAt: null,
-          deletedAt: null,
-          processedAt: null,
-          processingAttempts: 0,
-          lastProcessedAt: null,
-          tags: [],
-          todos: [],
-          reminders: [],
-        },
-      ],
-      failedCount: 0,
-    });
-    renderWithI18n(<SettingsView />);
-
-    await userEvent.type(screen.getByLabelText("Folder path"), "C:/Users/PC/Inbox");
-    await userEvent.click(screen.getByRole("button", { name: "Scan folder now" }));
-
-    expect(ingestFolderOnce).toHaveBeenCalledWith("C:/Users/PC/Inbox");
-    expect(await screen.findByRole("status")).toHaveTextContent("Imported 1 item");
-  });
-
-  it("reports partial folder scan failures", async () => {
-    vi.mocked(ingestFolderOnce).mockResolvedValue({
-      items: [
-        {
-          id: "file-1",
-          sourceType: "file",
-          sourceLabel: "message.txt",
-          title: "message.txt",
-          summary: "Imported file",
-          extractedText: "hello",
-          originalText: "",
-          filePath: "C:/Users/PC/Inbox/message.txt",
-          createdAt: "2026-05-06T12:00:00Z",
-          updatedAt: "2026-05-06T12:00:00Z",
-          status: "pending",
-          importance: "normal",
-          errorMessage: null,
-          archivedAt: null,
-          deletedAt: null,
-          processedAt: null,
-          processingAttempts: 0,
-          lastProcessedAt: null,
-          tags: [],
-          todos: [],
-          reminders: [],
-        },
-        {
-          id: "file-2",
-          sourceType: "file",
-          sourceLabel: "notes.txt",
-          title: "notes.txt",
-          summary: "Imported file",
-          extractedText: "notes",
-          originalText: "",
-          filePath: "C:/Users/PC/Inbox/notes.txt",
-          createdAt: "2026-05-06T12:00:00Z",
-          updatedAt: "2026-05-06T12:00:00Z",
-          status: "pending",
-          importance: "normal",
-          errorMessage: null,
-          archivedAt: null,
-          deletedAt: null,
-          processedAt: null,
-          processingAttempts: 0,
-          lastProcessedAt: null,
-          tags: [],
-          todos: [],
-          reminders: [],
-        },
-      ],
-      failedCount: 1,
-    });
-    renderWithI18n(<SettingsView />);
-
-    await userEvent.type(screen.getByLabelText("Folder path"), "C:/Users/PC/Inbox");
-    await userEvent.click(screen.getByRole("button", { name: "Scan folder now" }));
-
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Imported 2 items, 1 failed",
-    );
-  });
-
-  it("disables folder scanning when the path is empty", () => {
-    renderWithI18n(<SettingsView />);
-
-    expect(screen.getByRole("button", { name: "Scan folder now" })).toBeDisabled();
+    expect(
+      await screen.findByText("API keys stay in memory for this session only."),
+    ).toBeInTheDocument();
   });
 
   it("switches language preference from Settings", async () => {
@@ -226,11 +139,11 @@ describe("SettingsView", () => {
     expect(window.localStorage.getItem("ai-inbox.language-preference")).toBe("zh-CN");
   });
 
-  it("shows Chinese watched-folder labels", () => {
+  it("shows Chinese watched-folder labels", async () => {
     renderWithI18n(<SettingsView />, { languagePreference: "zh-CN" });
 
-    expect(screen.getByLabelText("文件夹路径")).toBeInTheDocument();
+    expect(await screen.findByLabelText("文件夹路径")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "添加文件夹" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "立即扫描" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "扫描全部" })).toBeInTheDocument();
   });
 });

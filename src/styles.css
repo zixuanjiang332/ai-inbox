@@ -558,6 +558,19 @@ select {
   flex: 1 1 220px;
 }
 
+.settings-save-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.settings-privacy-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .settings-status {
   margin: 0;
 }
@@ -575,8 +588,46 @@ select {
 }
 
 .settings-folder-list {
+  display: grid;
+  gap: 10px;
   margin: 0;
-  padding-left: 20px;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-folder-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.settings-folder-main {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.settings-folder-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings-folder-meta,
+.settings-folder-counts,
+.settings-folder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.settings-folder-meta {
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .item-detail-panel {
@@ -708,6 +759,18 @@ select {
 
   .pending-actions button {
     width: 100%;
+  }
+
+  .settings-folder-row {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-folder-actions {
+    justify-content: stretch;
+  }
+
+  .settings-folder-actions .ui-button {
+    flex: 1 1 140px;
   }
 }
 
