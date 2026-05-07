@@ -118,7 +118,7 @@ select {
 }
 
 .nav-list button,
-.capture-actions button {
+.capture-actions button:not(.ui-button) {
   border: 1px solid #cfd6df;
   border-radius: 8px;
   background: #ffffff;
@@ -129,7 +129,7 @@ select {
 }
 
 .nav-list button.active,
-.capture-actions button {
+.capture-actions button:not(.ui-button) {
   background: #1f2937;
   border-color: #1f2937;
   color: #ffffff;
@@ -262,7 +262,7 @@ select {
   margin-top: 12px;
 }
 
-.reminder-actions button {
+.reminder-actions button:not(.ui-button) {
   border: 1px solid #cfd6df;
   border-radius: 8px;
   background: #ffffff;
@@ -271,7 +271,7 @@ select {
   padding: 8px 10px;
 }
 
-.reminder-actions button:hover:not(:disabled) {
+.reminder-actions button:not(.ui-button):hover:not(:disabled) {
   background: #f3f4f6;
 }
 
@@ -395,7 +395,7 @@ select {
   font-size: 14px;
 }
 
-.pending-actions button {
+.pending-actions button:not(.ui-button) {
   flex: 0 0 auto;
   border: 1px solid #1f2937;
   border-radius: 8px;
@@ -405,7 +405,7 @@ select {
   padding: 8px 12px;
 }
 
-.pending-actions button:hover {
+.pending-actions button:not(.ui-button):hover {
   background: #f3f4f6;
 }
 
