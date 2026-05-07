@@ -1,6 +1,9 @@
 use crate::db;
 use crate::errors::AppResult;
-use crate::models::{CreateTextItem, HydratedInboxItem, InboxItem};
+use crate::models::{
+    AppSettings, AssistantActionRequest, AssistantActionResponse, CreateTextItem, DueReminder,
+    HydratedInboxItem, InboxItem, ReminderRecord, TodoRecord,
+};
 use crate::processor;
 use rusqlite::Connection;
 use serde::Serialize;
@@ -18,6 +21,33 @@ pub struct AppState {
 pub struct FolderIngestResult {
     pub items: Vec<InboxItem>,
     pub failed_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProcessingBatchResult {
+    pub processed_count: usize,
+    pub failed_count: usize,
+    pub items: Vec<HydratedInboxItem>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct UpdateItemInput {
+    pub item_id: String,
+    pub title: Option<String>,
+    pub summary: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct CreateReminderInput {
+    pub item_id: String,
+    pub text: String,
+    pub remind_at: String,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct SnoozeReminderInput {
+    pub reminder_id: String,
+    pub remind_at: String,
 }
 
 pub fn create_text_item_in_state(
@@ -132,6 +162,173 @@ pub fn process_hydrated_item_in_state(
     db::get_hydrated_item(&conn, &item_id)
 }
 
+pub fn process_all_pending_in_state(state: &AppState) -> AppResult<ProcessingBatchResult> {
+    process_items_with_status_in_state(state, "pending")
+}
+
+pub fn retry_failed_items_in_state(state: &AppState) -> AppResult<ProcessingBatchResult> {
+    process_items_with_status_in_state(state, "failed")
+}
+
+fn process_items_with_status_in_state(
+    state: &AppState,
+    status: &str,
+) -> AppResult<ProcessingBatchResult> {
+    let items = {
+        let conn = lock_conn(state)?;
+        db::list_items_by_status(&conn, status)?
+    };
+    let mut processed = Vec::new();
+    let mut failed_count = 0;
+
+    for item in items {
+        match process_hydrated_item_in_state(state, item.id.clone()) {
+            Ok(item) => processed.push(item),
+            Err(_) => failed_count += 1,
+        }
+    }
+
+    Ok(ProcessingBatchResult {
+        processed_count: processed.len(),
+        failed_count,
+        items: processed,
+    })
+}
+
+pub fn update_item_in_state(
+    state: &AppState,
+    input: UpdateItemInput,
+) -> AppResult<HydratedInboxItem> {
+    let conn = lock_conn(state)?;
+    db::update_item_content(&conn, &input.item_id, input.title, input.summary)?;
+    db::get_hydrated_item(&conn, &input.item_id)
+}
+
+pub fn archive_item_in_state(state: &AppState, item_id: String) -> AppResult<InboxItem> {
+    let conn = lock_conn(state)?;
+    db::archive_item(&conn, &item_id)
+}
+
+pub fn delete_item_in_state(state: &AppState, item_id: String) -> AppResult<InboxItem> {
+    let conn = lock_conn(state)?;
+    db::delete_item(&conn, &item_id)
+}
+
+pub fn update_todo_in_state(
+    state: &AppState,
+    todo_id: String,
+    completed: bool,
+) -> AppResult<TodoRecord> {
+    let conn = lock_conn(state)?;
+    db::update_todo_completion(&conn, &todo_id, completed)
+}
+
+pub fn create_reminder_in_state(
+    state: &AppState,
+    input: CreateReminderInput,
+) -> AppResult<ReminderRecord> {
+    let conn = lock_conn(state)?;
+    db::create_reminder(&conn, &input.item_id, input.text, input.remind_at)
+}
+
+pub fn snooze_reminder_in_state(
+    state: &AppState,
+    input: SnoozeReminderInput,
+) -> AppResult<ReminderRecord> {
+    let conn = lock_conn(state)?;
+    db::snooze_reminder(&conn, &input.reminder_id, input.remind_at)
+}
+
+pub fn list_due_reminders_in_state(
+    state: &AppState,
+    now: String,
+) -> AppResult<Vec<DueReminder>> {
+    let conn = lock_conn(state)?;
+    db::list_due_reminders(&conn, &now)
+}
+
+pub fn mark_reminder_sent_in_state(
+    state: &AppState,
+    reminder_id: String,
+) -> AppResult<ReminderRecord> {
+    let conn = lock_conn(state)?;
+    db::mark_reminder_sent(&conn, &reminder_id)
+}
+
+pub fn get_settings_in_state(state: &AppState) -> AppResult<AppSettings> {
+    let conn = lock_conn(state)?;
+    db::get_app_settings(&conn)
+}
+
+pub fn save_settings_in_state(
+    state: &AppState,
+    settings: AppSettings,
+) -> AppResult<AppSettings> {
+    let conn = lock_conn(state)?;
+    db::save_app_settings(&conn, &settings)
+}
+
+pub fn run_assistant_action_in_state(
+    state: &AppState,
+    input: AssistantActionRequest,
+) -> AppResult<AssistantActionResponse> {
+    let action = input.action.trim();
+    match action {
+        "clean_text" => Ok(AssistantActionResponse {
+            title: "Clean text".to_string(),
+            body: compact_text(input.text.as_deref().unwrap_or("")),
+            item_ids: Vec::new(),
+        }),
+        "summarize_text" => Ok(AssistantActionResponse {
+            title: "Summary".to_string(),
+            body: truncate_summary(&compact_text(input.text.as_deref().unwrap_or(""))),
+            item_ids: Vec::new(),
+        }),
+        "summarize_item" => {
+            let item_id = input.item_id.ok_or_else(|| {
+                crate::errors::AppError::InvalidRequest("Item id is required".to_string())
+            })?;
+            let conn = lock_conn(state)?;
+            let item = db::get_item(&conn, &item_id)?;
+            Ok(AssistantActionResponse {
+                title: item.title.clone(),
+                body: if item.summary.trim().is_empty() {
+                    truncate_summary(&compact_text(&item.extracted_text))
+                } else {
+                    item.summary
+                },
+                item_ids: vec![item.id],
+            })
+        }
+        "search" => {
+            let query = input.query.or(input.text).unwrap_or_default();
+            let conn = lock_conn(state)?;
+            let items = db::search_hydrated_items(&conn, &query)?;
+            Ok(AssistantActionResponse {
+                title: "Search results".to_string(),
+                body: format!("Found {} matching items.", items.len()),
+                item_ids: items.into_iter().map(|item| item.item.id).collect(),
+            })
+        }
+        _ => Err(crate::errors::AppError::InvalidRequest(format!(
+            "Unsupported assistant action: {action}"
+        ))),
+    }
+}
+
+fn compact_text(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn truncate_summary(text: &str) -> String {
+    let compact = compact_text(text);
+    if compact.chars().count() <= 140 {
+        compact
+    } else {
+        format!("{}...", compact.chars().take(140).collect::<String>())
+    }
+}
+
 fn mark_processing_and_get_item(state: &AppState, item_id: &str) -> AppResult<InboxItem> {
     let result = (|| {
         let conn = lock_conn(state)?;
@@ -225,6 +422,102 @@ pub fn process_hydrated_item(
 ) -> Result<HydratedInboxItem, String> {
     process_hydrated_item_in_state(&state, item_id)
         .map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn process_all_pending(
+    state: State<'_, AppState>,
+) -> Result<ProcessingBatchResult, String> {
+    process_all_pending_in_state(&state).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn retry_failed_items(
+    state: State<'_, AppState>,
+) -> Result<ProcessingBatchResult, String> {
+    retry_failed_items_in_state(&state).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn update_item(
+    state: State<'_, AppState>,
+    input: UpdateItemInput,
+) -> Result<HydratedInboxItem, String> {
+    update_item_in_state(&state, input).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn archive_item(state: State<'_, AppState>, item_id: String) -> Result<InboxItem, String> {
+    archive_item_in_state(&state, item_id).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn delete_item(state: State<'_, AppState>, item_id: String) -> Result<InboxItem, String> {
+    delete_item_in_state(&state, item_id).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn update_todo(
+    state: State<'_, AppState>,
+    todo_id: String,
+    completed: bool,
+) -> Result<TodoRecord, String> {
+    update_todo_in_state(&state, todo_id, completed)
+        .map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn create_reminder(
+    state: State<'_, AppState>,
+    input: CreateReminderInput,
+) -> Result<ReminderRecord, String> {
+    create_reminder_in_state(&state, input).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn snooze_reminder(
+    state: State<'_, AppState>,
+    input: SnoozeReminderInput,
+) -> Result<ReminderRecord, String> {
+    snooze_reminder_in_state(&state, input).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn list_due_reminders(
+    state: State<'_, AppState>,
+    now: String,
+) -> Result<Vec<DueReminder>, String> {
+    list_due_reminders_in_state(&state, now).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn mark_reminder_sent(
+    state: State<'_, AppState>,
+    reminder_id: String,
+) -> Result<ReminderRecord, String> {
+    mark_reminder_sent_in_state(&state, reminder_id)
+        .map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
+    get_settings_in_state(&state).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn save_settings(
+    state: State<'_, AppState>,
+    settings: AppSettings,
+) -> Result<AppSettings, String> {
+    save_settings_in_state(&state, settings).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn run_assistant_action(
+    state: State<'_, AppState>,
+    input: AssistantActionRequest,
+) -> Result<AssistantActionResponse, String> {
+    run_assistant_action_in_state(&state, input).map_err(|error| error.user_message().to_string())
 }
 
 #[tauri::command]
@@ -395,5 +688,78 @@ mod tests {
         assert_eq!(list_items_in_state(&state).unwrap().len(), 1);
 
         std::fs::remove_file(file_path).unwrap();
+    }
+
+    #[test]
+    fn process_all_pending_processes_every_pending_item() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        let state = AppState {
+            conn: Mutex::new(conn),
+        };
+        create_text_item_in_state(
+            &state,
+            CreateTextItem {
+                text: "今晚提醒我提交周报".to_string(),
+                source_type: SourceType::ManualText,
+                source_label: None,
+            },
+        )
+        .unwrap();
+        create_text_item_in_state(
+            &state,
+            CreateTextItem {
+                text: "明天提醒我处理发票".to_string(),
+                source_type: SourceType::ManualText,
+                source_label: None,
+            },
+        )
+        .unwrap();
+
+        let result = process_all_pending_in_state(&state).unwrap();
+
+        assert_eq!(result.processed_count, 2);
+        assert_eq!(result.failed_count, 0);
+        assert!(list_items_in_state(&state)
+            .unwrap()
+            .iter()
+            .all(|item| item.status == "processed"));
+    }
+
+    #[test]
+    fn local_assistant_actions_clean_and_summarize_text() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        let state = AppState {
+            conn: Mutex::new(conn),
+        };
+
+        let cleaned = run_assistant_action_in_state(
+            &state,
+            crate::models::AssistantActionRequest {
+                action: "clean_text".to_string(),
+                text: Some(" hello\r\n   world ".to_string()),
+                item_id: None,
+                query: None,
+                api_key: None,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(cleaned.body, "hello world");
+
+        let summary = run_assistant_action_in_state(
+            &state,
+            crate::models::AssistantActionRequest {
+                action: "summarize_text".to_string(),
+                text: Some("1234567890".repeat(20)),
+                item_id: None,
+                query: None,
+                api_key: None,
+            },
+        )
+        .unwrap();
+
+        assert!(summary.body.len() <= 143);
     }
 }

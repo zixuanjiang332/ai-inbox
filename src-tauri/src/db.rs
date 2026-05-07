@@ -1,5 +1,8 @@
 use crate::errors::{AppError, AppResult};
-use crate::models::{CreateTextItem, InboxItem, SourceType};
+use crate::models::{
+    AppSettings, CreateTextItem, DueReminder, InboxItem, ProviderMode, ReminderRecord, SourceType,
+    TodoRecord,
+};
 use chrono::Utc;
 use rusqlite::{params, Connection};
 use std::path::Path;
@@ -70,6 +73,44 @@ pub fn migrate(conn: &Connection) -> AppResult<()> {
         PRAGMA user_version = 2;
         "#,
     )?;
+    ensure_column(conn, "inbox_items", "archived_at", "TEXT")?;
+    ensure_column(conn, "inbox_items", "deleted_at", "TEXT")?;
+    ensure_column(conn, "inbox_items", "processed_at", "TEXT")?;
+    ensure_column(
+        conn,
+        "inbox_items",
+        "processing_attempts",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
+    ensure_column(conn, "inbox_items", "last_processed_at", "TEXT")?;
+    conn.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS app_settings (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            provider_mode TEXT NOT NULL,
+            base_url TEXT,
+            model TEXT,
+            local_only INTEGER NOT NULL,
+            send_for_enrichment INTEGER NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        "#,
+    )?;
+    Ok(())
+}
+
+fn ensure_column(conn: &Connection, table: &str, column: &str, definition: &str) -> AppResult<()> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let columns = stmt.query_map([], |row| row.get::<_, String>(1))?;
+    for existing in columns {
+        if existing? == column {
+            return Ok(());
+        }
+    }
+    conn.execute(
+        &format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"),
+        [],
+    )?;
     Ok(())
 }
 
@@ -130,6 +171,11 @@ fn insert_inbox_item(
         status: "pending".to_string(),
         importance: "normal".to_string(),
         error_message: None,
+        archived_at: None,
+        deleted_at: None,
+        processed_at: None,
+        processing_attempts: 0,
+        last_processed_at: None,
     };
 
     let tx = conn.unchecked_transaction()?;
@@ -181,7 +227,7 @@ pub fn apply_enrichment(
     let tx = conn.unchecked_transaction()?;
 
     tx.execute(
-        "UPDATE inbox_items SET title = ?1, summary = ?2, importance = ?3, status = 'processed', updated_at = ?4, error_message = NULL WHERE id = ?5",
+        "UPDATE inbox_items SET title = ?1, summary = ?2, importance = ?3, status = 'processed', updated_at = ?4, error_message = NULL, processed_at = ?4, last_processed_at = ?4 WHERE id = ?5",
         params![
             enrichment.title.as_str(),
             enrichment.summary.as_str(),
@@ -195,7 +241,9 @@ pub fn apply_enrichment(
         let mut stmt = tx.prepare(
             r#"
             SELECT id, source_type, source_label, title, summary, extracted_text,
-                   original_text, file_path, created_at, updated_at, status, importance, error_message
+                   original_text, file_path, created_at, updated_at, status, importance,
+                   error_message, archived_at, deleted_at, processed_at, processing_attempts,
+                   last_processed_at
             FROM inbox_items
             WHERE id = ?1
             "#,
@@ -279,7 +327,9 @@ pub fn get_item(conn: &Connection, item_id: &str) -> AppResult<InboxItem> {
     let mut stmt = conn.prepare(
         r#"
         SELECT id, source_type, source_label, title, summary, extracted_text,
-               original_text, file_path, created_at, updated_at, status, importance, error_message
+               original_text, file_path, created_at, updated_at, status, importance,
+               error_message, archived_at, deleted_at, processed_at, processing_attempts,
+               last_processed_at
         FROM inbox_items
         WHERE id = ?1
         "#,
@@ -316,7 +366,7 @@ pub fn mark_item_failed(conn: &Connection, item_id: &str, message: &str) -> AppR
 
 pub fn mark_item_processing(conn: &Connection, item_id: &str) -> AppResult<()> {
     let updated = conn.execute(
-        "UPDATE inbox_items SET status = 'processing', updated_at = ?1, error_message = NULL WHERE id = ?2",
+        "UPDATE inbox_items SET status = 'processing', updated_at = ?1, error_message = NULL, processing_attempts = processing_attempts + 1, last_processed_at = ?1 WHERE id = ?2",
         params![Utc::now().to_rfc3339(), item_id],
     )?;
     if updated == 0 {
@@ -331,8 +381,11 @@ pub fn list_items(conn: &Connection) -> AppResult<Vec<InboxItem>> {
     let mut stmt = conn.prepare(
         r#"
         SELECT id, source_type, source_label, title, summary, extracted_text,
-               original_text, file_path, created_at, updated_at, status, importance, error_message
+               original_text, file_path, created_at, updated_at, status, importance,
+               error_message, archived_at, deleted_at, processed_at, processing_attempts,
+               last_processed_at
         FROM inbox_items
+        WHERE archived_at IS NULL AND deleted_at IS NULL
         ORDER BY created_at DESC
         "#,
     )?;
@@ -364,9 +417,13 @@ pub fn search_hydrated_items(
     let mut stmt = conn.prepare(
         r#"
         SELECT i.id, i.source_type, i.source_label, i.title, i.summary, i.extracted_text,
-               i.original_text, i.file_path, i.created_at, i.updated_at, i.status, i.importance, i.error_message
+               i.original_text, i.file_path, i.created_at, i.updated_at, i.status, i.importance,
+               i.error_message, i.archived_at, i.deleted_at, i.processed_at,
+               i.processing_attempts, i.last_processed_at
         FROM inbox_items i
-        WHERE i.title LIKE ?1 ESCAPE '\'
+        WHERE i.archived_at IS NULL
+           AND i.deleted_at IS NULL
+           AND (i.title LIKE ?1 ESCAPE '\'
            OR i.summary LIKE ?1 ESCAPE '\'
            OR i.extracted_text LIKE ?1 ESCAPE '\'
            OR i.original_text LIKE ?1 ESCAPE '\'
@@ -387,7 +444,7 @@ pub fn search_hydrated_items(
                 SELECT 1
                 FROM reminders r
                 WHERE r.item_id = i.id AND r.text LIKE ?1 ESCAPE '\'
-           )
+           ))
         ORDER BY i.created_at DESC
         "#,
     )?;
@@ -396,6 +453,306 @@ pub fn search_hydrated_items(
     rows.map(|row| hydrate_item(conn, row?))
         .collect::<Result<Vec<_>, _>>()
         .map_err(AppError::from)
+}
+
+pub fn list_items_by_status(conn: &Connection, status: &str) -> AppResult<Vec<InboxItem>> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT id, source_type, source_label, title, summary, extracted_text,
+               original_text, file_path, created_at, updated_at, status, importance,
+               error_message, archived_at, deleted_at, processed_at, processing_attempts,
+               last_processed_at
+        FROM inbox_items
+        WHERE status = ?1 AND archived_at IS NULL AND deleted_at IS NULL
+        ORDER BY created_at ASC
+        "#,
+    )?;
+    let rows = stmt.query_map(params![status], row_to_item)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+pub fn update_item_content(
+    conn: &Connection,
+    item_id: &str,
+    title: Option<String>,
+    summary: Option<String>,
+) -> AppResult<InboxItem> {
+    let existing = get_item(conn, item_id)?;
+    let title = title
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or(existing.title);
+    let summary = summary
+        .map(|value| value.trim().to_string())
+        .unwrap_or(existing.summary);
+    let now = Utc::now().to_rfc3339();
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "UPDATE inbox_items SET title = ?1, summary = ?2, updated_at = ?3 WHERE id = ?4",
+        params![title.as_str(), summary.as_str(), now.as_str(), item_id],
+    )?;
+    tx.execute("DELETE FROM inbox_items_fts WHERE id = ?1", params![item_id])?;
+    tx.execute(
+        "INSERT INTO inbox_items_fts (id, title, summary, extracted_text, original_text) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            item_id,
+            title.as_str(),
+            summary.as_str(),
+            existing.extracted_text.as_str(),
+            existing.original_text.as_str()
+        ],
+    )?;
+    tx.commit()?;
+    get_item(conn, item_id)
+}
+
+pub fn archive_item(conn: &Connection, item_id: &str) -> AppResult<InboxItem> {
+    set_item_lifecycle_timestamp(conn, item_id, "archived_at")
+}
+
+pub fn delete_item(conn: &Connection, item_id: &str) -> AppResult<InboxItem> {
+    set_item_lifecycle_timestamp(conn, item_id, "deleted_at")
+}
+
+fn set_item_lifecycle_timestamp(
+    conn: &Connection,
+    item_id: &str,
+    column: &str,
+) -> AppResult<InboxItem> {
+    let now = Utc::now().to_rfc3339();
+    let updated = conn.execute(
+        &format!("UPDATE inbox_items SET {column} = ?1, updated_at = ?1 WHERE id = ?2"),
+        params![now.as_str(), item_id],
+    )?;
+    if updated == 0 {
+        return Err(AppError::InvalidRequest(
+            "Inbox item was not found".to_string(),
+        ));
+    }
+    get_item(conn, item_id)
+}
+
+pub fn update_todo_completion(
+    conn: &Connection,
+    todo_id: &str,
+    completed: bool,
+) -> AppResult<TodoRecord> {
+    let updated = conn.execute(
+        "UPDATE todos SET completed = ?1 WHERE id = ?2",
+        params![if completed { 1 } else { 0 }, todo_id],
+    )?;
+    if updated == 0 {
+        return Err(AppError::InvalidRequest("Todo was not found".to_string()));
+    }
+    get_todo(conn, todo_id)
+}
+
+fn get_todo(conn: &Connection, todo_id: &str) -> AppResult<TodoRecord> {
+    let mut stmt = conn.prepare(
+        "SELECT id, item_id, text, completed, due_at, created_at FROM todos WHERE id = ?1",
+    )?;
+    stmt.query_row(params![todo_id], |row| {
+        Ok(TodoRecord {
+            id: row.get(0)?,
+            item_id: row.get(1)?,
+            text: row.get(2)?,
+            completed: row.get::<_, i64>(3)? == 1,
+            due_at: row.get(4)?,
+            created_at: row.get(5)?,
+        })
+    })
+    .map_err(|error| match error {
+        rusqlite::Error::QueryReturnedNoRows => {
+            AppError::InvalidRequest("Todo was not found".to_string())
+        }
+        other => AppError::from(other),
+    })
+}
+
+pub fn create_reminder(
+    conn: &Connection,
+    item_id: &str,
+    text: String,
+    remind_at: String,
+) -> AppResult<ReminderRecord> {
+    let reminder_id = Uuid::new_v4().to_string();
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(AppError::InvalidRequest(
+            "Reminder text cannot be empty".to_string(),
+        ));
+    }
+    conn.execute(
+        "INSERT INTO reminders (id, item_id, text, remind_at, status) VALUES (?1, ?2, ?3, ?4, 'scheduled')",
+        params![reminder_id.as_str(), item_id, text, remind_at.as_str()],
+    )?;
+    get_reminder(conn, &reminder_id)
+}
+
+pub fn snooze_reminder(
+    conn: &Connection,
+    reminder_id: &str,
+    remind_at: String,
+) -> AppResult<ReminderRecord> {
+    let updated = conn.execute(
+        "UPDATE reminders SET remind_at = ?1, status = 'scheduled' WHERE id = ?2",
+        params![remind_at.as_str(), reminder_id],
+    )?;
+    if updated == 0 {
+        return Err(AppError::InvalidRequest(
+            "Reminder was not found".to_string(),
+        ));
+    }
+    get_reminder(conn, reminder_id)
+}
+
+pub fn mark_reminder_sent(conn: &Connection, reminder_id: &str) -> AppResult<ReminderRecord> {
+    let updated = conn.execute(
+        "UPDATE reminders SET status = 'sent' WHERE id = ?1",
+        params![reminder_id],
+    )?;
+    if updated == 0 {
+        return Err(AppError::InvalidRequest(
+            "Reminder was not found".to_string(),
+        ));
+    }
+    get_reminder(conn, reminder_id)
+}
+
+fn get_reminder(conn: &Connection, reminder_id: &str) -> AppResult<ReminderRecord> {
+    let mut stmt =
+        conn.prepare("SELECT id, item_id, text, remind_at, status FROM reminders WHERE id = ?1")?;
+    stmt.query_row(params![reminder_id], |row| {
+        Ok(ReminderRecord {
+            id: row.get(0)?,
+            item_id: row.get(1)?,
+            text: row.get(2)?,
+            remind_at: row.get(3)?,
+            status: row.get(4)?,
+        })
+    })
+    .map_err(|error| match error {
+        rusqlite::Error::QueryReturnedNoRows => {
+            AppError::InvalidRequest("Reminder was not found".to_string())
+        }
+        other => AppError::from(other),
+    })
+}
+
+pub fn list_due_reminders(conn: &Connection, now: &str) -> AppResult<Vec<DueReminder>> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT r.id, r.item_id, r.text, r.remind_at, r.status,
+               i.id, i.source_type, i.source_label, i.title, i.summary, i.extracted_text,
+               i.original_text, i.file_path, i.created_at, i.updated_at, i.status, i.importance,
+               i.error_message, i.archived_at, i.deleted_at, i.processed_at,
+               i.processing_attempts, i.last_processed_at
+        FROM reminders r
+        JOIN inbox_items i ON i.id = r.item_id
+        WHERE r.status = 'scheduled'
+          AND r.remind_at IS NOT NULL
+          AND r.remind_at <= ?1
+          AND i.archived_at IS NULL
+          AND i.deleted_at IS NULL
+        ORDER BY r.remind_at ASC
+        "#,
+    )?;
+    let rows = stmt.query_map(params![now], |row| {
+        let source_text: String = row.get(6)?;
+        Ok(DueReminder {
+            reminder: ReminderRecord {
+                id: row.get(0)?,
+                item_id: row.get(1)?,
+                text: row.get(2)?,
+                remind_at: row.get(3)?,
+                status: row.get(4)?,
+            },
+            item: InboxItem {
+                id: row.get(5)?,
+                source_type: parse_source_type(&source_text),
+                source_label: row.get(7)?,
+                title: row.get(8)?,
+                summary: row.get(9)?,
+                extracted_text: row.get(10)?,
+                original_text: row.get(11)?,
+                file_path: row.get(12)?,
+                created_at: row.get(13)?,
+                updated_at: row.get(14)?,
+                status: row.get(15)?,
+                importance: row.get(16)?,
+                error_message: row.get(17)?,
+                archived_at: row.get(18)?,
+                deleted_at: row.get(19)?,
+                processed_at: row.get(20)?,
+                processing_attempts: row.get(21)?,
+                last_processed_at: row.get(22)?,
+            },
+        })
+    })?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+pub fn get_app_settings(conn: &Connection) -> AppResult<AppSettings> {
+    let mut stmt = conn.prepare(
+        "SELECT provider_mode, base_url, model, local_only, send_for_enrichment FROM app_settings WHERE id = 1",
+    )?;
+    match stmt.query_row([], |row| {
+        let mode: String = row.get(0)?;
+        Ok(AppSettings {
+            provider_mode: parse_provider_mode(&mode),
+            base_url: row.get(1)?,
+            model: row.get(2)?,
+            local_only: row.get::<_, i64>(3)? == 1,
+            send_for_enrichment: row.get::<_, i64>(4)? == 1,
+        })
+    }) {
+        Ok(settings) => Ok(settings),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(AppSettings::default()),
+        Err(error) => Err(AppError::from(error)),
+    }
+}
+
+pub fn save_app_settings(conn: &Connection, settings: &AppSettings) -> AppResult<AppSettings> {
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        r#"
+        INSERT INTO app_settings (
+            id, provider_mode, base_url, model, local_only, send_for_enrichment, updated_at
+        ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)
+        ON CONFLICT(id) DO UPDATE SET
+            provider_mode = excluded.provider_mode,
+            base_url = excluded.base_url,
+            model = excluded.model,
+            local_only = excluded.local_only,
+            send_for_enrichment = excluded.send_for_enrichment,
+            updated_at = excluded.updated_at
+        "#,
+        params![
+            provider_mode_as_str(&settings.provider_mode),
+            settings.base_url.as_deref(),
+            settings.model.as_deref(),
+            if settings.local_only { 1 } else { 0 },
+            if settings.send_for_enrichment { 1 } else { 0 },
+            now.as_str()
+        ],
+    )?;
+    get_app_settings(conn)
+}
+
+fn provider_mode_as_str(mode: &ProviderMode) -> &'static str {
+    match mode {
+        ProviderMode::Basic => "basic",
+        ProviderMode::OpenAiCompatible => "open_ai_compatible",
+        ProviderMode::Ollama => "ollama",
+    }
+}
+
+fn parse_provider_mode(value: &str) -> ProviderMode {
+    match value {
+        "open_ai_compatible" => ProviderMode::OpenAiCompatible,
+        "ollama" => ProviderMode::Ollama,
+        _ => ProviderMode::Basic,
+    }
 }
 
 fn escape_like_query(query: &str) -> String {
@@ -490,6 +847,11 @@ fn row_to_item(row: &rusqlite::Row<'_>) -> rusqlite::Result<InboxItem> {
         status: row.get(10)?,
         importance: row.get(11)?,
         error_message: row.get(12)?,
+        archived_at: row.get(13)?,
+        deleted_at: row.get(14)?,
+        processed_at: row.get(15)?,
+        processing_attempts: row.get(16)?,
+        last_processed_at: row.get(17)?,
     })
 }
 
@@ -781,5 +1143,146 @@ mod tests {
             search_hydrated_items(&conn, "检查报销状态").unwrap()[0].item.id,
             item.id
         );
+    }
+
+    #[test]
+    fn item_lifecycle_columns_support_archive_and_soft_delete() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        let item = insert_text_item(
+            &conn,
+            CreateTextItem {
+                text: "Archive this note".to_string(),
+                source_type: SourceType::ManualText,
+                source_label: None,
+            },
+        )
+        .unwrap();
+
+        archive_item(&conn, &item.id).unwrap();
+        let archived = get_item(&conn, &item.id).unwrap();
+        assert!(archived.archived_at.is_some());
+        assert_eq!(list_items(&conn).unwrap().len(), 0);
+
+        delete_item(&conn, &item.id).unwrap();
+        let deleted = get_item(&conn, &item.id).unwrap();
+        assert!(deleted.deleted_at.is_some());
+    }
+
+    #[test]
+    fn updates_item_title_summary_and_fts() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        let item = insert_text_item(
+            &conn,
+            CreateTextItem {
+                text: "Original receipt memo".to_string(),
+                source_type: SourceType::ManualText,
+                source_label: None,
+            },
+        )
+        .unwrap();
+
+        let updated = update_item_content(
+            &conn,
+            &item.id,
+            Some("Edited receipt".to_string()),
+            Some("Clean summary".to_string()),
+        )
+        .unwrap();
+
+        assert_eq!(updated.title, "Edited receipt");
+        assert_eq!(updated.summary, "Clean summary");
+        assert_eq!(search_hydrated_items(&conn, "Clean summary").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn todo_completion_can_be_updated() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        let item = insert_text_item(
+            &conn,
+            CreateTextItem {
+                text: "明天提醒我提交发票".to_string(),
+                source_type: SourceType::ManualText,
+                source_label: None,
+            },
+        )
+        .unwrap();
+        apply_enrichment(
+            &conn,
+            &item.id,
+            &Enrichment {
+                title: "发票".to_string(),
+                summary: "提交发票".to_string(),
+                tags: vec![],
+                todos: vec![TodoSuggestion {
+                    text: "提交发票".to_string(),
+                    due_at: None,
+                }],
+                reminders: vec![],
+                importance: "normal".to_string(),
+            },
+        )
+        .unwrap();
+        let todo = get_hydrated_item(&conn, &item.id).unwrap().todos[0].clone();
+
+        let updated = update_todo_completion(&conn, &todo.id, true).unwrap();
+
+        assert!(updated.completed);
+    }
+
+    #[test]
+    fn due_reminders_can_be_listed_and_marked_sent() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        let item = insert_text_item(
+            &conn,
+            CreateTextItem {
+                text: "Reminder source".to_string(),
+                source_type: SourceType::ManualText,
+                source_label: None,
+            },
+        )
+        .unwrap();
+        let due = "2026-05-07T09:00:00Z".to_string();
+        let reminder = create_reminder(&conn, &item.id, "Send report".to_string(), due).unwrap();
+
+        let due_items = list_due_reminders(&conn, "2026-05-07T10:00:00Z").unwrap();
+        assert_eq!(due_items.len(), 1);
+        assert_eq!(due_items[0].reminder.id, reminder.id);
+
+        mark_reminder_sent(&conn, &reminder.id).unwrap();
+        assert!(list_due_reminders(&conn, "2026-05-07T10:00:00Z")
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn settings_round_trip_without_api_key_storage() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+
+        save_app_settings(
+            &conn,
+            &crate::models::AppSettings {
+                provider_mode: crate::models::ProviderMode::OpenAiCompatible,
+                base_url: Some("https://api.example.com/v1".to_string()),
+                model: Some("gpt-4o-mini".to_string()),
+                local_only: false,
+                send_for_enrichment: true,
+            },
+        )
+        .unwrap();
+
+        let settings = get_app_settings(&conn).unwrap();
+        assert_eq!(
+            settings.provider_mode,
+            crate::models::ProviderMode::OpenAiCompatible
+        );
+        assert_eq!(settings.base_url.as_deref(), Some("https://api.example.com/v1"));
+        assert_eq!(settings.model.as_deref(), Some("gpt-4o-mini"));
+        assert!(!settings.local_only);
+        assert!(settings.send_for_enrichment);
     }
 }

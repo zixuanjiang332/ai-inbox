@@ -48,6 +48,11 @@ pub struct InboxItem {
     pub status: String,
     pub importance: String,
     pub error_message: Option<String>,
+    pub archived_at: Option<String>,
+    pub deleted_at: Option<String>,
+    pub processed_at: Option<String>,
+    pub processing_attempts: i64,
+    pub last_processed_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -121,4 +126,47 @@ pub struct ProviderConfig {
     pub base_url: Option<String>,
     pub model: Option<String>,
     pub local_only: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AppSettings {
+    pub provider_mode: ProviderMode,
+    pub base_url: Option<String>,
+    pub model: Option<String>,
+    pub local_only: bool,
+    pub send_for_enrichment: bool,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            provider_mode: ProviderMode::Basic,
+            base_url: None,
+            model: None,
+            local_only: true,
+            send_for_enrichment: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DueReminder {
+    pub reminder: ReminderRecord,
+    pub item: InboxItem,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssistantActionRequest {
+    pub action: String,
+    pub text: Option<String>,
+    pub item_id: Option<String>,
+    pub query: Option<String>,
+    pub api_key: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AssistantActionResponse {
+    pub title: String,
+    pub body: String,
+    pub item_ids: Vec<String>,
 }
