@@ -7,6 +7,9 @@ import {
   fromBackendHydratedItem,
   getSettings,
   ingestFolderOnce,
+  deleteAssistantAction,
+  listAssistantActionHistory,
+  listSavedAssistantActions,
   listWatchedFolders,
   listImportMetadata,
   listDueReminders,
@@ -20,6 +23,7 @@ import {
   runAssistantAction,
   searchItems,
   saveSettings,
+  saveAssistantAction,
   scanAllWatchedFolders,
   scanWatchedFolder,
   testProvider,
@@ -35,7 +39,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.mocked(invoke).mockReset();
 });
 
 describe("createFileItem", () => {
@@ -218,6 +222,82 @@ describe("persisted watched folders", () => {
       expect.objectContaining({ importedCount: 1 }),
     ]);
     expect(invoke).toHaveBeenCalledWith("scan_all_watched_folders");
+  });
+});
+
+describe("saved assistant actions", () => {
+  const backendAction = {
+    id: "action-1",
+    title: "Meeting notes",
+    description: "Summarize meeting notes",
+    action_kind: "summarize_text",
+    prompt_template: "Summarize {{input}}",
+    default_scope: "typed_input",
+    requires_provider: false,
+    created_at: "2026-05-07T10:00:00Z",
+    updated_at: "2026-05-07T10:00:00Z",
+  };
+
+  it("maps saved assistant action commands", async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce([backendAction])
+      .mockResolvedValueOnce(backendAction)
+      .mockResolvedValueOnce(undefined);
+
+    await expect(listSavedAssistantActions()).resolves.toEqual([
+      expect.objectContaining({
+        id: "action-1",
+        actionKind: "summarize_text",
+        promptTemplate: "Summarize {{input}}",
+        requiresProvider: false,
+      }),
+    ]);
+    expect(invoke).toHaveBeenCalledWith("list_saved_assistant_actions");
+
+    await expect(
+      saveAssistantAction({
+        id: "action-1",
+        title: "Meeting notes",
+        description: "Summarize meeting notes",
+        actionKind: "summarize_text",
+        promptTemplate: "Summarize {{input}}",
+        defaultScope: "typed_input",
+        requiresProvider: false,
+        createdAt: "2026-05-07T10:00:00Z",
+        updatedAt: "2026-05-07T10:00:00Z",
+      }),
+    ).resolves.toMatchObject({ title: "Meeting notes" });
+    expect(invoke).toHaveBeenCalledWith("save_assistant_action", {
+      action: backendAction,
+    });
+
+    await deleteAssistantAction("action-1");
+    expect(invoke).toHaveBeenCalledWith("delete_assistant_action", { actionId: "action-1" });
+  });
+
+  it("maps assistant action history rows", async () => {
+    vi.mocked(invoke).mockResolvedValue([
+      {
+        id: "history-1",
+        action_kind: "summarize_text",
+        scope: "selected_items",
+        input_preview: "Meeting transcript",
+        result_preview: "Follow up with finance",
+        item_ids: ["item-1", "item-2"],
+        status: "success",
+        error_message: null,
+        created_at: "2026-05-07T10:00:00Z",
+      },
+    ]);
+
+    await expect(listAssistantActionHistory(20)).resolves.toEqual([
+      expect.objectContaining({
+        actionKind: "summarize_text",
+        itemIds: ["item-1", "item-2"],
+        status: "success",
+      }),
+    ]);
+    expect(invoke).toHaveBeenCalledWith("list_assistant_action_history", { limit: 20 });
   });
 });
 

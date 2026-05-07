@@ -206,6 +206,32 @@ pub struct DueReminder {
     pub item: InboxItem,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SavedAssistantAction {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub action_kind: String,
+    pub prompt_template: String,
+    pub default_scope: String,
+    pub requires_provider: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AssistantActionHistoryEntry {
+    pub id: String,
+    pub action_kind: String,
+    pub scope: String,
+    pub input_preview: String,
+    pub result_preview: String,
+    pub item_ids: Vec<String>,
+    pub status: String,
+    pub error_message: Option<String>,
+    pub created_at: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssistantActionRequest {
     pub action: String,

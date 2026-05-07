@@ -1,9 +1,10 @@
 use crate::db;
 use crate::errors::{AppError, AppResult};
 use crate::models::{
-    AppSettings, AssistantActionRequest, AssistantActionResponse, CreateTextItem, DueReminder,
-    HydratedInboxItem, ImportMetadata, InboxItem, ProviderTestRequest, ProviderTestResult,
-    ReminderRecord, TodoRecord, WatchedFolder, WatchedFolderScanResult,
+    AppSettings, AssistantActionHistoryEntry, AssistantActionRequest, AssistantActionResponse,
+    CreateTextItem, DueReminder, HydratedInboxItem, ImportMetadata, InboxItem, ProviderTestRequest,
+    ProviderTestResult, ReminderRecord, SavedAssistantAction, TodoRecord, WatchedFolder,
+    WatchedFolderScanResult,
 };
 use crate::processor;
 use rusqlite::Connection;
@@ -83,6 +84,34 @@ pub fn list_import_metadata_in_state(
 pub fn list_watched_folders_in_state(state: &AppState) -> AppResult<Vec<WatchedFolder>> {
     let conn = lock_conn(state)?;
     db::list_watched_folders(&conn)
+}
+
+pub fn list_saved_assistant_actions_in_state(
+    state: &AppState,
+) -> AppResult<Vec<SavedAssistantAction>> {
+    let conn = lock_conn(state)?;
+    db::list_saved_assistant_actions(&conn)
+}
+
+pub fn save_assistant_action_in_state(
+    state: &AppState,
+    action: SavedAssistantAction,
+) -> AppResult<SavedAssistantAction> {
+    let conn = lock_conn(state)?;
+    db::save_assistant_action(&conn, &action)
+}
+
+pub fn delete_assistant_action_in_state(state: &AppState, action_id: String) -> AppResult<()> {
+    let conn = lock_conn(state)?;
+    db::delete_assistant_action(&conn, &action_id)
+}
+
+pub fn list_assistant_action_history_in_state(
+    state: &AppState,
+    limit: i64,
+) -> AppResult<Vec<AssistantActionHistoryEntry>> {
+    let conn = lock_conn(state)?;
+    db::list_assistant_action_history(&conn, limit)
 }
 
 pub fn add_watched_folder_in_state(state: &AppState, path: String) -> AppResult<WatchedFolder> {
@@ -580,6 +609,39 @@ pub fn list_import_metadata(
 #[tauri::command]
 pub fn list_watched_folders(state: State<'_, AppState>) -> Result<Vec<WatchedFolder>, String> {
     list_watched_folders_in_state(&state).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn list_saved_assistant_actions(
+    state: State<'_, AppState>,
+) -> Result<Vec<SavedAssistantAction>, String> {
+    list_saved_assistant_actions_in_state(&state).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn save_assistant_action(
+    state: State<'_, AppState>,
+    action: SavedAssistantAction,
+) -> Result<SavedAssistantAction, String> {
+    save_assistant_action_in_state(&state, action).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn delete_assistant_action(
+    state: State<'_, AppState>,
+    action_id: String,
+) -> Result<(), String> {
+    delete_assistant_action_in_state(&state, action_id)
+        .map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn list_assistant_action_history(
+    state: State<'_, AppState>,
+    limit: i64,
+) -> Result<Vec<AssistantActionHistoryEntry>, String> {
+    list_assistant_action_history_in_state(&state, limit)
+        .map_err(|error| error.user_message().to_string())
 }
 
 #[tauri::command]

@@ -1,7 +1,8 @@
 use crate::errors::{AppError, AppResult};
 use crate::models::{
-    AppSettings, CreateTextItem, DueReminder, ImportMetadata, InboxItem, ProviderMode,
-    ReminderRecord, SourceType, TodoRecord, WatchedFolder,
+    AppSettings, AssistantActionHistoryEntry, CreateTextItem, DueReminder, ImportMetadata,
+    InboxItem, ProviderMode, ReminderRecord, SavedAssistantAction, SourceType, TodoRecord,
+    WatchedFolder,
 };
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection};
@@ -14,6 +15,7 @@ pub fn open_database(path: &Path) -> AppResult<Connection> {
     }
     let conn = Connection::open(path)?;
     migrate(&conn)?;
+    seed_builtin_assistant_actions(&conn)?;
     Ok(conn)
 }
 
@@ -524,6 +526,236 @@ pub fn list_watched_folders(conn: &Connection) -> AppResult<Vec<WatchedFolder>> 
     )?;
     let rows = stmt.query_map([], row_to_watched_folder)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+pub fn list_saved_assistant_actions(conn: &Connection) -> AppResult<Vec<SavedAssistantAction>> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT id, title, description, action_kind, prompt_template, default_scope,
+               requires_provider, created_at, updated_at
+        FROM assistant_actions
+        ORDER BY created_at DESC, title ASC, id ASC
+        "#,
+    )?;
+    let rows = stmt.query_map([], row_to_saved_assistant_action)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+pub fn save_assistant_action(
+    conn: &Connection,
+    action: &SavedAssistantAction,
+) -> AppResult<SavedAssistantAction> {
+    conn.execute(
+        r#"
+        INSERT INTO assistant_actions (
+            id, title, description, action_kind, prompt_template, default_scope,
+            requires_provider, created_at, updated_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        ON CONFLICT(id) DO UPDATE SET
+            title = excluded.title,
+            description = excluded.description,
+            action_kind = excluded.action_kind,
+            prompt_template = excluded.prompt_template,
+            default_scope = excluded.default_scope,
+            requires_provider = excluded.requires_provider,
+            updated_at = excluded.updated_at
+        "#,
+        params![
+            action.id.as_str(),
+            action.title.as_str(),
+            action.description.as_str(),
+            action.action_kind.as_str(),
+            action.prompt_template.as_str(),
+            action.default_scope.as_str(),
+            if action.requires_provider { 1 } else { 0 },
+            action.created_at.as_str(),
+            action.updated_at.as_str()
+        ],
+    )?;
+    get_saved_assistant_action(conn, &action.id)
+}
+
+pub fn delete_assistant_action(conn: &Connection, action_id: &str) -> AppResult<()> {
+    let deleted = conn.execute(
+        "DELETE FROM assistant_actions WHERE id = ?1",
+        params![action_id],
+    )?;
+    if deleted == 0 {
+        return Err(AppError::InvalidRequest(
+            "Assistant action was not found".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn list_assistant_action_history(
+    conn: &Connection,
+    limit: i64,
+) -> AppResult<Vec<AssistantActionHistoryEntry>> {
+    let limit = if limit <= 0 { 20 } else { limit };
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT id, action_kind, scope, input_preview, result_preview, item_ids_json,
+               status, error_message, created_at
+        FROM assistant_action_history
+        ORDER BY created_at DESC, id DESC
+        LIMIT ?1
+        "#,
+    )?;
+    let rows = stmt.query_map(params![limit], row_to_assistant_action_history_entry)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+}
+
+#[allow(dead_code)]
+pub fn record_assistant_action_history(
+    conn: &Connection,
+    entry: &AssistantActionHistoryEntry,
+) -> AppResult<AssistantActionHistoryEntry> {
+    let item_ids_json = serde_json::to_string(&entry.item_ids).map_err(|_| {
+        AppError::InvalidRequest("Assistant history item ids were invalid".to_string())
+    })?;
+    conn.execute(
+        r#"
+        INSERT INTO assistant_action_history (
+            id, action_kind, scope, input_preview, result_preview, item_ids_json,
+            status, error_message, created_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        "#,
+        params![
+            entry.id.as_str(),
+            entry.action_kind.as_str(),
+            entry.scope.as_str(),
+            entry.input_preview.as_str(),
+            entry.result_preview.as_str(),
+            item_ids_json.as_str(),
+            entry.status.as_str(),
+            entry.error_message.as_deref(),
+            entry.created_at.as_str()
+        ],
+    )?;
+    Ok(entry.clone())
+}
+
+pub fn seed_builtin_assistant_actions(conn: &Connection) -> AppResult<()> {
+    let now = Utc::now().to_rfc3339();
+    for action in builtin_assistant_actions(&now) {
+        conn.execute(
+            r#"
+            INSERT OR IGNORE INTO assistant_actions (
+                id, title, description, action_kind, prompt_template, default_scope,
+                requires_provider, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "#,
+            params![
+                action.id.as_str(),
+                action.title.as_str(),
+                action.description.as_str(),
+                action.action_kind.as_str(),
+                action.prompt_template.as_str(),
+                action.default_scope.as_str(),
+                if action.requires_provider { 1 } else { 0 },
+                action.created_at.as_str(),
+                action.updated_at.as_str()
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+fn get_saved_assistant_action(
+    conn: &Connection,
+    action_id: &str,
+) -> AppResult<SavedAssistantAction> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT id, title, description, action_kind, prompt_template, default_scope,
+               requires_provider, created_at, updated_at
+        FROM assistant_actions
+        WHERE id = ?1
+        "#,
+    )?;
+    stmt.query_row(params![action_id], row_to_saved_assistant_action)
+        .map_err(|error| match error {
+            rusqlite::Error::QueryReturnedNoRows => {
+                AppError::InvalidRequest("Assistant action was not found".to_string())
+            }
+            other => AppError::from(other),
+        })
+}
+
+fn builtin_assistant_actions(now: &str) -> Vec<SavedAssistantAction> {
+    vec![
+        SavedAssistantAction {
+            id: "builtin-meeting-notes".to_string(),
+            title: "Meeting notes".to_string(),
+            description: "Summarize meeting notes into key decisions and follow-ups.".to_string(),
+            action_kind: "summarize_text".to_string(),
+            prompt_template:
+                "Summarize the meeting notes, decisions, open questions, and follow-ups:\n{{input}}"
+                    .to_string(),
+            default_scope: "typed_input".to_string(),
+            requires_provider: false,
+            created_at: now.to_string(),
+            updated_at: now.to_string(),
+        },
+        SavedAssistantAction {
+            id: "builtin-reply-draft".to_string(),
+            title: "Reply draft".to_string(),
+            description: "Draft a concise reply from the selected context.".to_string(),
+            action_kind: "draft_reply".to_string(),
+            prompt_template: "Draft a clear reply for this context:\n{{input}}".to_string(),
+            default_scope: "selected_items".to_string(),
+            requires_provider: true,
+            created_at: now.to_string(),
+            updated_at: now.to_string(),
+        },
+        SavedAssistantAction {
+            id: "builtin-expense-summary".to_string(),
+            title: "Expense summary".to_string(),
+            description: "Extract expense details and totals from receipts or notes.".to_string(),
+            action_kind: "summarize_expenses".to_string(),
+            prompt_template:
+                "Summarize expenses, merchants, dates, amounts, and missing details:\n{{input}}"
+                    .to_string(),
+            default_scope: "selected_items".to_string(),
+            requires_provider: true,
+            created_at: now.to_string(),
+            updated_at: now.to_string(),
+        },
+        SavedAssistantAction {
+            id: "builtin-translate-to-chinese".to_string(),
+            title: "Translate to Chinese".to_string(),
+            description: "Translate the input to simplified Chinese.".to_string(),
+            action_kind: "translate_zh".to_string(),
+            prompt_template: "Translate this to simplified Chinese:\n{{input}}".to_string(),
+            default_scope: "typed_input".to_string(),
+            requires_provider: true,
+            created_at: now.to_string(),
+            updated_at: now.to_string(),
+        },
+        SavedAssistantAction {
+            id: "builtin-translate-to-english".to_string(),
+            title: "Translate to English".to_string(),
+            description: "Translate the input to English.".to_string(),
+            action_kind: "translate_en".to_string(),
+            prompt_template: "Translate this to English:\n{{input}}".to_string(),
+            default_scope: "typed_input".to_string(),
+            requires_provider: true,
+            created_at: now.to_string(),
+            updated_at: now.to_string(),
+        },
+        SavedAssistantAction {
+            id: "builtin-extract-action-items".to_string(),
+            title: "Extract action items".to_string(),
+            description: "Find action items, owners, and due dates.".to_string(),
+            action_kind: "extract_action_items".to_string(),
+            prompt_template: "Extract action items, owners, and due dates:\n{{input}}".to_string(),
+            default_scope: "selected_items".to_string(),
+            requires_provider: true,
+            created_at: now.to_string(),
+            updated_at: now.to_string(),
+        },
+    ]
 }
 
 pub fn get_watched_folder(conn: &Connection, folder_id: &str) -> AppResult<WatchedFolder> {
@@ -1414,6 +1646,40 @@ fn row_to_watched_folder(row: &rusqlite::Row<'_>) -> rusqlite::Result<WatchedFol
     })
 }
 
+fn row_to_saved_assistant_action(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<SavedAssistantAction> {
+    Ok(SavedAssistantAction {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        description: row.get(2)?,
+        action_kind: row.get(3)?,
+        prompt_template: row.get(4)?,
+        default_scope: row.get(5)?,
+        requires_provider: row.get(6)?,
+        created_at: row.get(7)?,
+        updated_at: row.get(8)?,
+    })
+}
+
+fn row_to_assistant_action_history_entry(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<AssistantActionHistoryEntry> {
+    let item_ids_json: String = row.get(5)?;
+    let item_ids = serde_json::from_str(&item_ids_json).unwrap_or_default();
+    Ok(AssistantActionHistoryEntry {
+        id: row.get(0)?,
+        action_kind: row.get(1)?,
+        scope: row.get(2)?,
+        input_preview: row.get(3)?,
+        result_preview: row.get(4)?,
+        item_ids,
+        status: row.get(6)?,
+        error_message: row.get(7)?,
+        created_at: row.get(8)?,
+    })
+}
+
 fn parse_source_type(value: &str) -> SourceType {
     match value {
         "clipboard" => SourceType::Clipboard,
@@ -1430,7 +1696,8 @@ fn parse_source_type(value: &str) -> SourceType {
 mod tests {
     use super::*;
     use crate::models::{
-        Enrichment, ImportMetadata, ReminderSuggestion, SourceType, TodoSuggestion,
+        AssistantActionHistoryEntry, Enrichment, ImportMetadata, ReminderSuggestion,
+        SavedAssistantAction, SourceType, TodoSuggestion,
     };
     use std::collections::HashSet;
 
@@ -1445,6 +1712,24 @@ mod tests {
             text: text.to_string(),
             source_type: SourceType::ManualText,
             source_label: Some("Manual".to_string()),
+        }
+    }
+
+    fn now_string() -> String {
+        "2026-05-07T10:00:00Z".to_string()
+    }
+
+    fn sample_history_entry(status: &str) -> AssistantActionHistoryEntry {
+        AssistantActionHistoryEntry {
+            id: "history-1".to_string(),
+            action_kind: "summarize_text".to_string(),
+            scope: "selected_items".to_string(),
+            input_preview: "Meeting transcript".to_string(),
+            result_preview: "Follow up with finance".to_string(),
+            item_ids: vec!["item-1".to_string(), "item-2".to_string()],
+            status: status.to_string(),
+            error_message: None,
+            created_at: now_string(),
         }
     }
 
@@ -1523,6 +1808,52 @@ mod tests {
         let items = list_items(&conn).unwrap();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].id, item.id);
+    }
+
+    #[test]
+    fn saved_assistant_actions_round_trip() {
+        let conn = setup_test_db();
+        let action = SavedAssistantAction {
+            id: "action-1".to_string(),
+            title: "Meeting notes".to_string(),
+            description: "Summarize meeting notes".to_string(),
+            action_kind: "summarize_text".to_string(),
+            prompt_template: "Summarize {{input}}".to_string(),
+            default_scope: "typed_input".to_string(),
+            requires_provider: false,
+            created_at: now_string(),
+            updated_at: now_string(),
+        };
+
+        save_assistant_action(&conn, &action).unwrap();
+        assert_eq!(
+            list_saved_assistant_actions(&conn).unwrap()[0].title,
+            "Meeting notes"
+        );
+    }
+
+    #[test]
+    fn assistant_action_history_records_status_and_item_ids() {
+        let conn = setup_test_db();
+        record_assistant_action_history(&conn, &sample_history_entry("success")).unwrap();
+        let history = list_assistant_action_history(&conn, 20).unwrap();
+        assert_eq!(history[0].status, "success");
+        assert_eq!(history[0].item_ids, vec!["item-1", "item-2"]);
+    }
+
+    #[test]
+    fn builtin_assistant_actions_seed_idempotently_and_can_be_deleted() {
+        let conn = setup_test_db();
+
+        seed_builtin_assistant_actions(&conn).unwrap();
+        seed_builtin_assistant_actions(&conn).unwrap();
+        let actions = list_saved_assistant_actions(&conn).unwrap();
+
+        assert_eq!(actions.len(), 6);
+        assert!(actions.iter().any(|action| action.title == "Reply draft"));
+        delete_assistant_action(&conn, "builtin-reply-draft").unwrap();
+        let actions = list_saved_assistant_actions(&conn).unwrap();
+        assert_eq!(actions.len(), 5);
     }
 
     #[test]

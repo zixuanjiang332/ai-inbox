@@ -1,8 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
+  AssistantActionHistoryEntry,
   AssistantActionRequest,
   AssistantActionResponse,
+  BackendAssistantActionHistoryEntry,
   BackendAppSettings,
   BackendAssistantActionRequest,
   BackendAssistantActionResponse,
@@ -14,6 +16,7 @@ import type {
   BackendProcessingBatchResult,
   BackendProviderTestRequest,
   BackendProviderTestResult,
+  BackendSavedAssistantAction,
   BackendWatchedFolder,
   BackendWatchedFolderScanResult,
   CreateReminderInput,
@@ -26,6 +29,7 @@ import type {
   ProviderTestRequest,
   ProviderTestResult,
   Reminder,
+  SavedAssistantAction,
   Todo,
   UpdateItemInput,
   UpdateWatchedFolderInput,
@@ -171,6 +175,54 @@ function fromBackendWatchedFolder(folder: BackendWatchedFolder): WatchedFolder {
   };
 }
 
+function fromBackendSavedAssistantAction(
+  action: BackendSavedAssistantAction,
+): SavedAssistantAction {
+  return {
+    id: action.id,
+    title: action.title,
+    description: action.description,
+    actionKind: action.action_kind,
+    promptTemplate: action.prompt_template,
+    defaultScope: action.default_scope,
+    requiresProvider: action.requires_provider,
+    createdAt: action.created_at,
+    updatedAt: action.updated_at,
+  };
+}
+
+function toBackendSavedAssistantAction(
+  action: SavedAssistantAction,
+): BackendSavedAssistantAction {
+  return {
+    id: action.id,
+    title: action.title,
+    description: action.description,
+    action_kind: action.actionKind,
+    prompt_template: action.promptTemplate,
+    default_scope: action.defaultScope,
+    requires_provider: action.requiresProvider,
+    created_at: action.createdAt,
+    updated_at: action.updatedAt,
+  };
+}
+
+function fromBackendAssistantActionHistory(
+  entry: BackendAssistantActionHistoryEntry,
+): AssistantActionHistoryEntry {
+  return {
+    id: entry.id,
+    actionKind: entry.action_kind,
+    scope: entry.scope,
+    inputPreview: entry.input_preview,
+    resultPreview: entry.result_preview,
+    itemIds: entry.item_ids,
+    status: entry.status,
+    errorMessage: entry.error_message,
+    createdAt: entry.created_at,
+  };
+}
+
 function fromBackendWatchedFolderScanResult(
   result: BackendWatchedFolderScanResult,
 ): WatchedFolderScanResult {
@@ -254,6 +306,34 @@ export async function listImportMetadata(itemId: string): Promise<ImportMetadata
 export async function listWatchedFolders(): Promise<WatchedFolder[]> {
   const folders = await invoke<BackendWatchedFolder[]>("list_watched_folders");
   return folders.map(fromBackendWatchedFolder);
+}
+
+export async function listSavedAssistantActions(): Promise<SavedAssistantAction[]> {
+  const actions = await invoke<BackendSavedAssistantAction[]>("list_saved_assistant_actions");
+  return actions.map(fromBackendSavedAssistantAction);
+}
+
+export async function saveAssistantAction(
+  action: SavedAssistantAction,
+): Promise<SavedAssistantAction> {
+  const saved = await invoke<BackendSavedAssistantAction>("save_assistant_action", {
+    action: toBackendSavedAssistantAction(action),
+  });
+  return fromBackendSavedAssistantAction(saved);
+}
+
+export async function deleteAssistantAction(actionId: string): Promise<void> {
+  await invoke("delete_assistant_action", { actionId });
+}
+
+export async function listAssistantActionHistory(
+  limit: number,
+): Promise<AssistantActionHistoryEntry[]> {
+  const history = await invoke<BackendAssistantActionHistoryEntry[]>(
+    "list_assistant_action_history",
+    { limit },
+  );
+  return history.map(fromBackendAssistantActionHistory);
 }
 
 export async function addWatchedFolder(path: string): Promise<WatchedFolder> {

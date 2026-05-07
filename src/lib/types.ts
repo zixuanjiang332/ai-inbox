@@ -170,6 +170,54 @@ export interface WatchedFolder {
   updatedAt: string;
 }
 
+export interface BackendSavedAssistantAction {
+  id: string;
+  title: string;
+  description: string;
+  action_kind: string;
+  prompt_template: string;
+  default_scope: string;
+  requires_provider: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SavedAssistantAction {
+  id: string;
+  title: string;
+  description: string;
+  actionKind: string;
+  promptTemplate: string;
+  defaultScope: string;
+  requiresProvider: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BackendAssistantActionHistoryEntry {
+  id: string;
+  action_kind: string;
+  scope: string;
+  input_preview: string;
+  result_preview: string;
+  item_ids: string[];
+  status: string;
+  error_message: string | null;
+  created_at: string;
+}
+
+export interface AssistantActionHistoryEntry {
+  id: string;
+  actionKind: string;
+  scope: string;
+  inputPreview: string;
+  resultPreview: string;
+  itemIds: string[];
+  status: string;
+  errorMessage: string | null;
+  createdAt: string;
+}
+
 export interface BackendWatchedFolderScanResult {
   folder: BackendWatchedFolder;
   items: BackendInboxItem[];
