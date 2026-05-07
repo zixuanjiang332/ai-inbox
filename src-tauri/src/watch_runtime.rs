@@ -174,15 +174,14 @@ mod tests {
         )
         .unwrap();
 
-        let result =
-            classify_import_candidate(
-                &conn,
-                Some("hash-b"),
-                "C:/tmp/a.txt",
-                Some(5),
-                Some("2026-05-07T10:00:00Z"),
-            )
-            .unwrap();
+        let result = classify_import_candidate(
+            &conn,
+            Some("hash-b"),
+            "C:/tmp/a.txt",
+            Some(5),
+            Some("2026-05-07T10:00:00Z"),
+        )
+        .unwrap();
 
         assert!(!result.is_duplicate);
         assert!(result.duplicate_of_item_id.is_none());
