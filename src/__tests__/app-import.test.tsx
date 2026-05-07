@@ -20,6 +20,7 @@ vi.mock("../lib/api", () => ({
   ingestFolderOnce: vi.fn(),
   listHydratedItems: vi.fn(),
   listDueReminders: vi.fn(),
+  listImportMetadata: vi.fn(),
   markReminderSent: vi.fn(),
   previewNotification: vi.fn(),
   processHydratedItem: vi.fn(),

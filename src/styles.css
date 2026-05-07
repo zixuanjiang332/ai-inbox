@@ -1544,6 +1544,127 @@ body {
   animation: toast-in 170ms ease-out;
 }
 
+.activity-feed,
+.first-run-checklist {
+  max-width: 940px;
+}
+
+.activity-feed-header,
+.first-run-header {
+  align-items: center;
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+.activity-feed-header span {
+  color: #64748b;
+  font-size: 0.85rem;
+}
+
+.activity-feed-list {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.activity-row {
+  align-items: center;
+  border: 1px solid #e2e8f0;
+  border-left: 3px solid #38bdf8;
+  border-radius: 8px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 10px 12px;
+}
+
+.activity-import {
+  border-left-color: #22c55e;
+}
+
+.activity-ocr {
+  border-left-color: #8b5cf6;
+}
+
+.activity-processing,
+.activity-provider {
+  border-left-color: #f59e0b;
+}
+
+.activity-watch {
+  border-left-color: #14b8a6;
+}
+
+.activity-title-row {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.activity-main p,
+.activity-empty {
+  color: #64748b;
+  font-size: 0.9rem;
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.first-run-items {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.first-run-item {
+  align-items: center;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  display: flex;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 10px;
+}
+
+.import-metadata-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.import-metadata-row {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  display: grid;
+  gap: 6px 12px;
+  grid-template-columns: minmax(90px, max-content) minmax(0, 1fr);
+  margin: 0;
+  padding: 10px;
+}
+
+.import-metadata-row dt {
+  color: #64748b;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.import-metadata-row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.import-metadata-hash {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 0.85rem;
+}
+
+.import-metadata-error {
+  color: #be123c;
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;

@@ -4,6 +4,7 @@ import type { InboxItem, UpdateItemInput } from "../lib/types";
 import { Button, Card, CardContent, CardHeader, CardTitle, Textarea, Input } from "./ui";
 import StatusPill from "./StatusPill";
 import { formatDueLabel } from "../lib/date";
+import ImportMetadataPanel from "./ImportMetadataPanel";
 
 interface ItemDetailPanelProps {
   item: InboxItem | null;
@@ -98,6 +99,7 @@ export default function ItemDetailPanel({
             <h3>{t("detail.metadata")}</h3>
             <p>{activeItem.sourceLabel}</p>
             {activeItem.filePath ? <p>{activeItem.filePath}</p> : null}
+            <ImportMetadataPanel item={activeItem} />
           </section>
 
           <div className="item-detail-danger">

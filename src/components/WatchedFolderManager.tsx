@@ -3,7 +3,7 @@ import { type FormEvent, useState } from "react";
 import { useWatchedFolders } from "../app/useWatchedFolders";
 import type { MessageKey } from "../i18n/messages";
 import { useI18n } from "../i18n/useI18n";
-import type { WatchedFolder } from "../lib/types";
+import type { FolderIngestResult, WatchedFolder } from "../lib/types";
 import {
   Alert,
   Badge,
@@ -14,6 +14,10 @@ import {
   CardTitle,
   Input,
 } from "./ui";
+
+interface WatchedFolderManagerProps {
+  onScanPath?: (path: string) => Promise<FolderIngestResult>;
+}
 
 function formatScanTime(value: string | null): string {
   if (!value) {
@@ -35,9 +39,31 @@ function scanLabel(
   return t("settings.watch.lastScan", { time: formatScanTime(folder.lastScanAt) });
 }
 
-export default function WatchedFolderManager() {
+function formatDirectScanStatus(
+  result: FolderIngestResult,
+  t: (key: MessageKey, values?: Record<string, string | number>) => string,
+) {
+  if (result.failedCount === 0) {
+    return result.items.length === 1
+      ? t("settings.watch.importedOne")
+      : t("settings.watch.imported", { count: result.items.length });
+  }
+  return result.items.length === 1
+    ? t("settings.watch.importedOneWithFailures", { failed: result.failedCount })
+    : t("settings.watch.importedWithFailures", {
+        count: result.items.length,
+        failed: result.failedCount,
+      });
+}
+
+export default function WatchedFolderManager({ onScanPath }: WatchedFolderManagerProps) {
   const { t } = useI18n();
   const [path, setPath] = useState("");
+  const [directScanStatus, setDirectScanStatus] = useState<{
+    kind: "success" | "warning" | "error";
+    message: string;
+  } | null>(null);
+  const [isDirectScanning, setIsDirectScanning] = useState(false);
   const watchedFolders = useWatchedFolders({
     adding: t("settings.watch.addingFolder"),
     added: t("settings.watch.folderAdded"),
@@ -61,6 +87,30 @@ export default function WatchedFolderManager() {
     const added = await watchedFolders.add(trimmedPath);
     if (added) {
       setPath("");
+    }
+  }
+
+  async function handleDirectScan() {
+    const trimmedPath = path.trim();
+    if (!trimmedPath || !onScanPath) {
+      return;
+    }
+
+    setIsDirectScanning(true);
+    setDirectScanStatus(null);
+    try {
+      const result = await onScanPath(trimmedPath);
+      setDirectScanStatus({
+        kind: result.failedCount > 0 ? "warning" : "success",
+        message: formatDirectScanStatus(result, t),
+      });
+    } catch (scanError) {
+      setDirectScanStatus({
+        kind: "error",
+        message: scanError instanceof Error ? scanError.message : String(scanError),
+      });
+    } finally {
+      setIsDirectScanning(false);
     }
   }
 
@@ -99,7 +149,26 @@ export default function WatchedFolderManager() {
               ? t("settings.watch.scanning")
               : t("settings.watch.scanAll")}
           </Button>
+          {onScanPath ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isDirectScanning || path.trim().length === 0}
+              onClick={() => void handleDirectScan()}
+              icon={<FolderSearch aria-hidden="true" focusable="false" size={16} />}
+            >
+              {isDirectScanning ? t("settings.watch.scanning") : t("settings.watch.scanNow")}
+            </Button>
+          ) : null}
         </form>
+        {directScanStatus ? (
+          <Alert
+            className={`settings-status settings-status-${directScanStatus.kind}`}
+            variant={directScanStatus.kind}
+          >
+            {directScanStatus.message}
+          </Alert>
+        ) : null}
         {watchedFolders.status ? (
           <Alert
             className={`settings-status settings-status-${watchedFolders.status.kind}`}

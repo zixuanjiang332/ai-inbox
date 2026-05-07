@@ -17,7 +17,7 @@ interface SettingsViewProps {
   onScanWatchFolder?: (path: string) => Promise<FolderIngestResult>;
 }
 
-export default function SettingsView(_props: SettingsViewProps) {
+export default function SettingsView({ onScanWatchFolder }: SettingsViewProps) {
   const { preference, setPreference, t } = useI18n();
 
   return (
@@ -50,7 +50,7 @@ export default function SettingsView(_props: SettingsViewProps) {
       />
 
       <ProviderSetupPanel />
-      <WatchedFolderManager />
+      <WatchedFolderManager onScanPath={onScanWatchFolder} />
     </div>
   );
 }
