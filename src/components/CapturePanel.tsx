@@ -1,9 +1,20 @@
 import { DragEvent, FormEvent, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
+import { Clipboard, FileUp, Image, Save } from "lucide-react";
 import { createWorker } from "tesseract.js";
+import { useI18n } from "../i18n/useI18n";
 import { createOcrCaptureText } from "../lib/ocr";
 import type { CreateTextItemRequest } from "../lib/types";
+import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Textarea,
+} from "./ui";
 
 type CaptureTextSource = Omit<CreateTextItemRequest, "text">;
 
@@ -81,6 +92,7 @@ export default function CapturePanel({
   onImportFiles,
   onCaptureError,
 }: CapturePanelProps) {
+  const { t } = useI18n();
   const [text, setText] = useState("");
   const [ocrBusy, setOcrBusy] = useState(false);
 
@@ -98,7 +110,7 @@ export default function CapturePanel({
 
   async function handleClipboard() {
     if (!navigator.clipboard?.readText) {
-      onCaptureError?.("Could not read clipboard.");
+      onCaptureError?.(t("capture.errorClipboard"));
       return;
     }
     try {
@@ -106,9 +118,12 @@ export default function CapturePanel({
       if (!value) {
         return;
       }
-      await onCaptureText(value, { sourceType: "clipboard", sourceLabel: "Clipboard" });
+      await onCaptureText(value, {
+        sourceType: "clipboard",
+        sourceLabel: t("capture.clipboardSource"),
+      });
     } catch {
-      onCaptureError?.("Could not read clipboard.");
+      onCaptureError?.(t("capture.errorClipboard"));
     }
   }
 
@@ -148,9 +163,12 @@ export default function CapturePanel({
       worker = await createWorker(OCR_LANGUAGES, undefined, OCR_WORKER_OPTIONS);
       const result = await worker.recognize(image);
       const captureText = createOcrCaptureText(selected, result.data.text);
-      await onCaptureOcrText(captureText, { sourceType: "image", sourceLabel: "Image OCR" });
+      await onCaptureOcrText(captureText, {
+        sourceType: "image",
+        sourceLabel: t("capture.imageOcrSource"),
+      });
     } catch {
-      onCaptureError?.("Could not read image text.");
+      onCaptureError?.(t("capture.errorImageOcr"));
     } finally {
       if (worker) {
         try {
@@ -180,41 +198,63 @@ export default function CapturePanel({
 
   return (
     <form
-      className="capture-panel"
+      className="capture-form"
       onDragOver={handleDragOver}
       onDrop={handleDrop}
       onSubmit={handleSubmit}
     >
-      <label htmlFor="capture-text">Capture text</label>
-      <textarea
-        id="capture-text"
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        placeholder="Paste chat messages, webpage text, reminders, or notes"
-        rows={4}
-      />
-      <div className="capture-actions">
-        <button
-          type="button"
-          disabled={busy || !onImportFiles}
-          onClick={handleFilePicker}
-        >
-          Import files
-        </button>
-        <button
-          type="button"
-          disabled={busy || ocrBusy || !onCaptureOcrText}
-          onClick={handleImagePicker}
-        >
-          Import image OCR
-        </button>
-        <button type="button" disabled={busy} onClick={handleClipboard}>
-          Save clipboard
-        </button>
-        <button type="submit" disabled={busy || text.trim().length === 0}>
-          Save text
-        </button>
-      </div>
+      <Card className="capture-panel">
+        <CardHeader>
+          <CardTitle>{t("capture.title")}</CardTitle>
+          <CardDescription>{t("capture.description")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <label htmlFor="capture-text">{t("capture.title")}</label>
+          <Textarea
+            id="capture-text"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder={t("capture.placeholder")}
+            rows={4}
+          />
+          <div className="capture-actions">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || !onImportFiles}
+              icon={<FileUp aria-hidden="true" focusable="false" size={16} />}
+              onClick={handleFilePicker}
+            >
+              {t("capture.importFiles")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || ocrBusy || !onCaptureOcrText}
+              icon={<Image aria-hidden="true" focusable="false" size={16} />}
+              onClick={handleImagePicker}
+            >
+              {t("capture.importImageOcr")}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              icon={<Clipboard aria-hidden="true" focusable="false" size={16} />}
+              onClick={handleClipboard}
+            >
+              {t("capture.saveClipboard")}
+            </Button>
+            <Button
+              type="submit"
+              disabled={busy || text.trim().length === 0}
+              icon={<Save aria-hidden="true" focusable="false" size={16} />}
+            >
+              {t("capture.saveText")}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
     </form>
   );
 }

@@ -3,6 +3,7 @@ import { formatDueLabel } from "../lib/date";
 import type { MessageKey } from "../i18n/messages";
 import { useI18n } from "../i18n/useI18n";
 import StatusPill from "./StatusPill";
+import { Badge, Button } from "./ui";
 
 const reminderPresets: Array<{ labelKey: MessageKey; preset: ReminderPreset }> = [
   { labelKey: "item.reminder.thirtyMinutes", preset: "thirty-minutes" },
@@ -58,9 +59,9 @@ export default function ItemCard({ item, onPreviewReminder }: ItemCardProps) {
       <p className="item-summary">{item.summary || item.extractedText || item.originalText}</p>
       <div className="tag-row">
         {item.tags.map((tag) => (
-          <span className="tag-chip" style={{ borderColor: tag.color }} key={tag.id}>
+          <Badge className="tag-chip" style={{ borderColor: tag.color }} key={tag.id}>
             {tag.name}
-          </span>
+          </Badge>
         ))}
       </div>
       {item.todos.length > 0 && (
@@ -77,14 +78,16 @@ export default function ItemCard({ item, onPreviewReminder }: ItemCardProps) {
       {item.reminders.length > 0 && (
         <div className="reminder-actions" aria-label="Reminder previews">
           {reminderPresets.map((action) => (
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               disabled={!onPreviewReminder}
               key={action.preset}
               onClick={() => invokePreviewReminder(onPreviewReminder, item, action.preset)}
             >
               {t(action.labelKey)}
-            </button>
+            </Button>
           ))}
         </div>
       )}

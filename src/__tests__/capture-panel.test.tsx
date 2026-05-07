@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { createWorker } from "tesseract.js";
 import CapturePanel from "../components/CapturePanel";
+import { renderWithI18n } from "../test/renderWithI18n";
 
 type MockTesseractWorker = Awaited<ReturnType<typeof createWorker>>;
 
@@ -36,7 +37,7 @@ describe("CapturePanel", () => {
 
   it("submits non-empty text", async () => {
     const onCaptureText = vi.fn().mockResolvedValue(undefined);
-    render(<CapturePanel onCaptureText={onCaptureText} busy={false} />);
+    renderWithI18n(<CapturePanel onCaptureText={onCaptureText} busy={false} />);
 
     await userEvent.type(screen.getByLabelText("Capture text"), "今晚提醒我交周报");
     await userEvent.click(screen.getByRole("button", { name: "Save text" }));
@@ -45,25 +46,25 @@ describe("CapturePanel", () => {
   });
 
   it("disables submit when text is empty", () => {
-    render(<CapturePanel onCaptureText={vi.fn()} busy={false} />);
+    renderWithI18n(<CapturePanel onCaptureText={vi.fn()} busy={false} />);
     expect(screen.getByRole("button", { name: "Save text" })).toBeDisabled();
   });
 
   it("disables import files when no handler is provided", () => {
-    render(<CapturePanel onCaptureText={vi.fn()} busy={false} />);
+    renderWithI18n(<CapturePanel onCaptureText={vi.fn()} busy={false} />);
 
     expect(screen.getByRole("button", { name: "Import files" })).toBeDisabled();
   });
 
   it("disables image OCR when no handler is provided", () => {
-    render(<CapturePanel onCaptureText={vi.fn()} busy={false} />);
+    renderWithI18n(<CapturePanel onCaptureText={vi.fn()} busy={false} />);
 
     expect(screen.getByRole("button", { name: "Import image OCR" })).toBeDisabled();
   });
 
   it("keeps text when capture reports failure", async () => {
     const onCaptureText = vi.fn().mockResolvedValue(false);
-    render(<CapturePanel onCaptureText={onCaptureText} busy={false} />);
+    renderWithI18n(<CapturePanel onCaptureText={onCaptureText} busy={false} />);
 
     await userEvent.type(screen.getByLabelText("Capture text"), "保留这段失败的输入");
     await userEvent.click(screen.getByRole("button", { name: "Save text" }));
@@ -74,7 +75,7 @@ describe("CapturePanel", () => {
   it("captures non-empty clipboard text", async () => {
     vi.mocked(navigator.clipboard.readText).mockResolvedValue("  copied reminder  ");
     const onCaptureText = vi.fn().mockResolvedValue(undefined);
-    render(<CapturePanel onCaptureText={onCaptureText} busy={false} />);
+    renderWithI18n(<CapturePanel onCaptureText={onCaptureText} busy={false} />);
 
     await userEvent.click(screen.getByRole("button", { name: "Save clipboard" }));
 
@@ -87,7 +88,7 @@ describe("CapturePanel", () => {
   it("ignores empty clipboard text", async () => {
     vi.mocked(navigator.clipboard.readText).mockResolvedValue("   ");
     const onCaptureText = vi.fn();
-    render(<CapturePanel onCaptureText={onCaptureText} busy={false} />);
+    renderWithI18n(<CapturePanel onCaptureText={onCaptureText} busy={false} />);
 
     await userEvent.click(screen.getByRole("button", { name: "Save clipboard" }));
 
@@ -98,7 +99,7 @@ describe("CapturePanel", () => {
     vi.mocked(navigator.clipboard.readText).mockRejectedValue(new Error("denied"));
     const onCaptureText = vi.fn();
     const onCaptureError = vi.fn();
-    render(
+    renderWithI18n(
       <CapturePanel
         onCaptureText={onCaptureText}
         onCaptureError={onCaptureError}
@@ -118,7 +119,7 @@ describe("CapturePanel", () => {
       value: undefined,
     });
     const onCaptureError = vi.fn();
-    render(
+    renderWithI18n(
       <CapturePanel
         onCaptureText={vi.fn()}
         onCaptureError={onCaptureError}
@@ -134,7 +135,7 @@ describe("CapturePanel", () => {
   it("calls import files with selected paths when handler is provided", async () => {
     const onImportFiles = vi.fn();
     vi.mocked(open).mockResolvedValue(["C:/tmp/one.pdf", "C:/tmp/two.txt"]);
-    render(
+    renderWithI18n(
       <CapturePanel onCaptureText={vi.fn()} onImportFiles={onImportFiles} busy={false} />,
     );
 
@@ -147,7 +148,7 @@ describe("CapturePanel", () => {
   it("ignores image OCR picker cancellation", async () => {
     const onCaptureOcrText = vi.fn();
     vi.mocked(open).mockResolvedValue(null);
-    render(
+    renderWithI18n(
       <CapturePanel
         onCaptureText={vi.fn()}
         onCaptureOcrText={onCaptureOcrText}
@@ -173,7 +174,7 @@ describe("CapturePanel", () => {
       resolveOpen = resolve;
     });
     vi.mocked(open).mockReturnValue(openPromise);
-    render(
+    renderWithI18n(
       <CapturePanel
         onCaptureText={vi.fn()}
         onCaptureOcrText={vi.fn()}
@@ -199,7 +200,7 @@ describe("CapturePanel", () => {
     vi.mocked(open).mockResolvedValue("C:/Users/PC/Pictures/screenshot.png");
     vi.mocked(readFile).mockResolvedValue(imageBytes);
     vi.mocked(createWorker).mockResolvedValue(worker as unknown as MockTesseractWorker);
-    render(
+    renderWithI18n(
       <CapturePanel
         onCaptureText={vi.fn()}
         onCaptureOcrText={onCaptureOcrText}
@@ -242,7 +243,7 @@ describe("CapturePanel", () => {
     vi.mocked(open).mockResolvedValue("C:/Users/PC/Pictures/screenshot.png");
     vi.mocked(readFile).mockResolvedValue(new Uint8Array([137, 80, 78, 71]));
     vi.mocked(createWorker).mockResolvedValue(worker as unknown as MockTesseractWorker);
-    render(
+    renderWithI18n(
       <CapturePanel
         onCaptureText={vi.fn()}
         onCaptureOcrText={onCaptureOcrText}
@@ -264,7 +265,7 @@ describe("CapturePanel", () => {
     Object.defineProperty(file, "path", {
       value: "C:/tmp/note.txt",
     });
-    render(
+    renderWithI18n(
       <CapturePanel onCaptureText={vi.fn()} onImportFiles={onImportFiles} busy={false} />,
     );
 
@@ -283,7 +284,7 @@ describe("CapturePanel", () => {
     Object.defineProperty(file, "webkitRelativePath", {
       value: "folder/note.txt",
     });
-    render(
+    renderWithI18n(
       <CapturePanel onCaptureText={vi.fn()} onImportFiles={onImportFiles} busy={false} />,
     );
 
@@ -302,7 +303,7 @@ describe("CapturePanel", () => {
     Object.defineProperty(file, "path", {
       value: "folder/note.txt",
     });
-    render(
+    renderWithI18n(
       <CapturePanel onCaptureText={vi.fn()} onImportFiles={onImportFiles} busy={false} />,
     );
 
@@ -313,5 +314,15 @@ describe("CapturePanel", () => {
     });
 
     expect(onImportFiles).not.toHaveBeenCalled();
+  });
+
+  it("renders Chinese capture actions", () => {
+    renderWithI18n(<CapturePanel onCaptureText={vi.fn()} busy={false} />, {
+      languagePreference: "zh-CN",
+    });
+
+    expect(screen.getByLabelText("收集文本")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "保存文本" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "保存剪贴板" })).toBeInTheDocument();
   });
 });
