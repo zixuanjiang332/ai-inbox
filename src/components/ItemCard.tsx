@@ -28,6 +28,13 @@ type PreviewReminderHandler = (
 interface ItemCardProps {
   item: InboxItem;
   onPreviewReminder?: PreviewReminderHandler;
+  onToggleTodo?: (todoId: string, completed: boolean) => Promise<void> | void;
+  onOpenItem?: (itemId: string) => void;
+  onArchiveItem?: (itemId: string) => Promise<void> | void;
+  onDeleteItem?: (itemId: string) => Promise<void> | void;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelected?: (itemId: string) => void;
 }
 
 function hasCatch(value: unknown): value is Promise<void> {
@@ -53,17 +60,39 @@ export function invokePreviewReminder(
   }
 }
 
-export default function ItemCard({ item, onPreviewReminder }: ItemCardProps) {
+export default function ItemCard({
+  item,
+  onPreviewReminder,
+  onToggleTodo,
+  onOpenItem,
+  onArchiveItem,
+  onDeleteItem,
+  selectable = false,
+  selected = false,
+  onToggleSelected,
+}: ItemCardProps) {
   const { t } = useI18n();
   const sourceLabelKey = sourceLabelKeys[item.sourceType];
   const sourceLabel = sourceLabelKey ? t(sourceLabelKey) : item.sourceLabel;
+  const displayTitle = item.title || t("item.untitled");
 
   return (
-    <article className="item-card">
+    <article className={selected ? "item-card item-card-selected" : "item-card"}>
       <div className="item-card-header">
-        <div>
-          <h2>{item.title || t("item.untitled")}</h2>
-          <p>{sourceLabel}</p>
+        <div className="item-card-title-row">
+          {selectable ? (
+            <input
+              type="checkbox"
+              className="item-select-checkbox"
+              checked={selected}
+              aria-label={t("selection.selectItem", { title: displayTitle })}
+              onChange={() => onToggleSelected?.(item.id)}
+            />
+          ) : null}
+          <div>
+            <h2>{displayTitle}</h2>
+            <p>{sourceLabel}</p>
+          </div>
         </div>
         <StatusPill status={item.status} />
       </div>
@@ -79,13 +108,40 @@ export default function ItemCard({ item, onPreviewReminder }: ItemCardProps) {
         <div className="todo-list">
           {item.todos.map((todo) => (
             <label key={todo.id}>
-              <input type="checkbox" checked={todo.completed} readOnly />
+              <input
+                type="checkbox"
+                checked={todo.completed}
+                readOnly={!onToggleTodo}
+                onChange={(event) => onToggleTodo?.(todo.id, event.target.checked)}
+              />
               <span>{todo.text}</span>
               <small>{todo.dueAt ? formatDueLabel(todo.dueAt) : t("item.noReminder")}</small>
             </label>
           ))}
         </div>
       )}
+      <div className="item-actions">
+        {onOpenItem ? (
+          <Button type="button" variant="outline" size="sm" onClick={() => onOpenItem(item.id)}>
+            {t("item.action.details")}
+          </Button>
+        ) : null}
+        {onArchiveItem ? (
+          <Button type="button" variant="ghost" size="sm" onClick={() => onArchiveItem(item.id)}>
+            {t("item.action.archive")}
+          </Button>
+        ) : null}
+        {onDeleteItem ? (
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            onClick={() => onDeleteItem(item.id)}
+          >
+            {t("item.action.delete")}
+          </Button>
+        ) : null}
+      </div>
       {item.reminders.length > 0 && (
         <div className="reminder-actions" aria-label={t("item.reminder.actionsLabel")}>
           {reminderPresets.map((action) => (

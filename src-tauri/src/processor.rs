@@ -110,12 +110,16 @@ mod tests {
 
     #[test]
     fn extracts_title_summary_todo_and_reminder() {
-        let enrichment = enrich_with_local_rules("明天上午10点提醒我给客户回复验证码问题，内容比较重要。");
+        let enrichment =
+            enrich_with_local_rules("明天上午10点提醒我给客户回复验证码问题，内容比较重要。");
 
         assert!(enrichment.title.contains("验证码"));
         assert!(enrichment.summary.contains("客户"));
         assert_eq!(enrichment.importance, "high");
-        assert_eq!(enrichment.tags, vec!["工作".to_string(), "提醒".to_string()]);
+        assert_eq!(
+            enrichment.tags,
+            vec!["工作".to_string(), "提醒".to_string()]
+        );
         assert_eq!(enrichment.todos[0].text, "给客户回复验证码问题");
         assert_eq!(enrichment.reminders[0].text, "给客户回复验证码问题");
     }

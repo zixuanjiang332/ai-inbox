@@ -1,8 +1,15 @@
-use crate::models::{Enrichment, ProviderConfig, ProviderMode};
+use crate::models::{AppSettings, Enrichment, ProviderConfig, ProviderMode};
 use crate::processor;
 use std::time::Duration;
 
 const PROVIDER_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderRequestConfig {
+    pub url: String,
+    pub model: String,
+    pub bearer_token: Option<String>,
+}
 
 pub fn default_provider_config() -> ProviderConfig {
     ProviderConfig {
@@ -11,6 +18,44 @@ pub fn default_provider_config() -> ProviderConfig {
         model: None,
         local_only: true,
     }
+}
+
+pub fn provider_config_from_settings(settings: &AppSettings) -> ProviderConfig {
+    ProviderConfig {
+        mode: settings.provider_mode.clone(),
+        base_url: optional_trimmed_setting(settings.base_url.as_deref()),
+        model: optional_trimmed_setting(settings.model.as_deref()),
+        local_only: settings.local_only,
+    }
+}
+
+pub fn provider_config_has_endpoint(config: &ProviderConfig) -> bool {
+    config.base_url.is_some() && config.model.is_some()
+}
+
+pub fn prepare_provider_request(
+    config: &ProviderConfig,
+    api_key: Option<&str>,
+) -> Result<ProviderRequestConfig, String> {
+    let base_url = config
+        .base_url
+        .as_ref()
+        .ok_or_else(|| "Provider base URL is required".to_string())?;
+    let model = config
+        .model
+        .as_ref()
+        .ok_or_else(|| "Provider model is required".to_string())?;
+    let bearer_token = match config.mode {
+        ProviderMode::OpenAiCompatible => Some(required_api_key(api_key)?),
+        ProviderMode::Ollama => optional_api_key(api_key),
+        ProviderMode::Basic => None,
+    };
+
+    Ok(ProviderRequestConfig {
+        url: format!("{}/chat/completions", base_url.trim_end_matches('/')),
+        model: model.trim().to_string(),
+        bearer_token,
+    })
 }
 
 pub fn enrich_with_provider_blocking(
@@ -22,16 +67,7 @@ pub fn enrich_with_provider_blocking(
         return Ok(processor::enrich_with_local_rules(text));
     }
 
-    let base_url = config
-        .base_url
-        .as_ref()
-        .ok_or_else(|| "Provider base URL is required".to_string())?;
-    let model = config
-        .model
-        .as_ref()
-        .ok_or_else(|| "Provider model is required".to_string())?;
-    let key = api_key.ok_or_else(|| "API key is required when cloud mode is enabled".to_string())?;
-    let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
+    let request_config = prepare_provider_request(config, api_key)?;
     let prompt = build_enrichment_prompt(text);
 
     let client = reqwest::blocking::Client::builder()
@@ -39,11 +75,14 @@ pub fn enrich_with_provider_blocking(
         .build()
         .map_err(|error| error.to_string())?;
 
-    let response: serde_json::Value = client
-        .post(url)
-        .bearer_auth(key)
+    let mut request = client.post(&request_config.url);
+    if let Some(token) = &request_config.bearer_token {
+        request = request.bearer_auth(token);
+    }
+
+    let response: serde_json::Value = request
         .json(&serde_json::json!({
-            "model": model,
+            "model": request_config.model,
             "messages": [
                 {"role": "system", "content": "Return strict JSON only."},
                 {"role": "user", "content": prompt}
@@ -61,6 +100,29 @@ pub fn enrich_with_provider_blocking(
         .as_str()
         .ok_or_else(|| "Provider response did not include message content".to_string())?;
     parse_provider_enrichment(content)
+}
+
+fn required_api_key(api_key: Option<&str>) -> Result<String, String> {
+    optional_api_key(api_key)
+        .ok_or_else(|| "API key is required when cloud mode is enabled".to_string())
+}
+
+fn optional_api_key(api_key: Option<&str>) -> Option<String> {
+    let trimmed = api_key.unwrap_or("").trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn optional_trimmed_setting(value: Option<&str>) -> Option<String> {
+    let trimmed = value.unwrap_or("").trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
 }
 
 pub fn parse_provider_enrichment(json: &str) -> Result<Enrichment, String> {
@@ -116,5 +178,24 @@ mod tests {
         let enrichment =
             enrich_with_provider_blocking(&config, "今晚提醒我提交周报", None).unwrap();
         assert!(enrichment.summary.contains("周报"));
+    }
+
+    #[test]
+    fn ollama_request_preparation_does_not_require_api_key() {
+        let config = ProviderConfig {
+            mode: ProviderMode::Ollama,
+            base_url: Some("http://localhost:11434/v1".to_string()),
+            model: Some("llama3.1".to_string()),
+            local_only: false,
+        };
+
+        let request = prepare_provider_request(&config, None).unwrap();
+
+        assert_eq!(
+            request.url,
+            "http://localhost:11434/v1/chat/completions".to_string()
+        );
+        assert_eq!(request.model, "llama3.1".to_string());
+        assert_eq!(request.bearer_token, None);
     }
 }

@@ -4,6 +4,7 @@ import { readFile } from "@tauri-apps/plugin-fs";
 import { Clipboard, FileUp, Image, Save } from "lucide-react";
 import { createWorker } from "tesseract.js";
 import { useI18n } from "../i18n/useI18n";
+import type { ActivityEntry } from "../app/useActivityFeed";
 import { createOcrCaptureText } from "../lib/ocr";
 import type { CreateTextItemRequest } from "../lib/types";
 import {
@@ -30,6 +31,7 @@ interface CapturePanelProps {
   ) => Promise<boolean> | boolean | void;
   onImportFiles?: (paths: string[]) => Promise<void> | void;
   onCaptureError?: (message: string) => void;
+  onActivity?: (entry: Omit<ActivityEntry, "id">) => void;
 }
 
 type RuntimeFile = File & {
@@ -91,6 +93,7 @@ export default function CapturePanel({
   onCaptureOcrText,
   onImportFiles,
   onCaptureError,
+  onActivity,
 }: CapturePanelProps) {
   const { t } = useI18n();
   const [text, setText] = useState("");
@@ -137,6 +140,12 @@ export default function CapturePanel({
     });
     const paths = normalizeSelectedPaths(selected);
     if (paths.length > 0) {
+      onActivity?.({
+        kind: "import",
+        status: "running",
+        title: t("activity.import.readingMetadata"),
+        detail: paths.join(", "),
+      });
       await onImportFiles(paths);
     }
   }
@@ -159,6 +168,12 @@ export default function CapturePanel({
       }
 
       const imageBytes = await readFile(selected);
+      onActivity?.({
+        kind: "ocr",
+        status: "running",
+        title: t("activity.ocr.extracting"),
+        detail: selected,
+      });
       const image = new Blob([imageBytes], { type: getImageMimeType(selected) });
       worker = await createWorker(OCR_LANGUAGES, undefined, OCR_WORKER_OPTIONS);
       const result = await worker.recognize(image);
@@ -167,7 +182,19 @@ export default function CapturePanel({
         sourceType: "image",
         sourceLabel: t("capture.imageOcrSource"),
       });
+      onActivity?.({
+        kind: "ocr",
+        status: "success",
+        title: t("activity.capture.savedLocally"),
+        detail: selected,
+      });
     } catch {
+      onActivity?.({
+        kind: "ocr",
+        status: "failed",
+        title: t("activity.ocr.failed"),
+        detail: t("capture.errorImageOcr"),
+      });
       onCaptureError?.(t("capture.errorImageOcr"));
     } finally {
       if (worker) {
@@ -192,6 +219,12 @@ export default function CapturePanel({
     }
     const paths = extractRuntimeFilePaths(event.dataTransfer.files);
     if (paths.length > 0) {
+      onActivity?.({
+        kind: "import",
+        status: "running",
+        title: t("activity.import.readingMetadata"),
+        detail: paths.join(", "),
+      });
       void onImportFiles(paths);
     }
   }

@@ -1,11 +1,14 @@
+mod actions;
 mod commands;
 mod db;
 mod errors;
 mod files;
 mod models;
 mod processor;
+mod provider_runtime;
 mod providers;
 mod reminders;
+mod watch_runtime;
 mod watchers;
 
 use commands::AppState;
@@ -14,9 +17,7 @@ use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, WindowEvent};
-use tauri_plugin_global_shortcut::{
-    Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState,
-};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 fn setup_tray_and_shortcut(app: &mut tauri::App) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "tray-show", "Show AI Inbox", true, None::<&str>)?;
@@ -35,11 +36,14 @@ fn setup_tray_and_shortcut(app: &mut tauri::App) -> tauri::Result<()> {
         .build(app)?;
 
     let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-    if let Err(error) = app.global_shortcut().on_shortcut(shortcut, |app, _, event| {
-        if event.state() == ShortcutState::Pressed {
-            show_main_window(app);
-        }
-    }) {
+    if let Err(error) = app
+        .global_shortcut()
+        .on_shortcut(shortcut, |app, _, event| {
+            if event.state() == ShortcutState::Pressed {
+                show_main_window(app);
+            }
+        })
+    {
         eprintln!("Failed to register global shortcut Ctrl+Shift+Space: {error}");
     }
 
@@ -144,9 +148,36 @@ pub fn run() {
             commands::create_file_item,
             commands::list_items,
             commands::list_hydrated_items,
+            commands::list_import_metadata,
+            commands::list_watched_folders,
+            commands::list_saved_assistant_actions,
+            commands::save_assistant_action,
+            commands::delete_assistant_action,
+            commands::list_assistant_action_history,
+            commands::add_watched_folder,
+            commands::update_watched_folder,
+            commands::remove_watched_folder,
+            commands::scan_watched_folder,
+            commands::scan_all_watched_folders,
             commands::search_items,
             commands::process_item,
             commands::process_hydrated_item,
+            commands::process_all_pending,
+            commands::retry_failed_items,
+            commands::update_item,
+            commands::archive_item,
+            commands::delete_item,
+            commands::update_todo,
+            commands::create_reminder,
+            commands::snooze_reminder,
+            commands::list_due_reminders,
+            commands::mark_reminder_sent,
+            commands::get_settings,
+            commands::save_settings,
+            commands::test_provider,
+            commands::run_assistant_action,
+            commands::run_assistant_action_v2,
+            commands::apply_assistant_proposal,
             commands::validate_watch_folder,
             commands::ingest_folder_once,
             commands::preview_notification
