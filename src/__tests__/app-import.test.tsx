@@ -16,8 +16,11 @@ vi.mock("../lib/api", () => ({
   createTextItem: vi.fn(),
   ingestFolderOnce: vi.fn(),
   listHydratedItems: vi.fn(),
+  listDueReminders: vi.fn(),
+  markReminderSent: vi.fn(),
   previewNotification: vi.fn(),
   processHydratedItem: vi.fn(),
+  retryFailedItems: vi.fn(),
   validateWatchFolder: vi.fn(),
 }));
 
@@ -35,6 +38,11 @@ const importedItem: InboxItem = {
   status: "pending",
   importance: "normal",
   errorMessage: null,
+  archivedAt: null,
+  deletedAt: null,
+  processedAt: null,
+  processingAttempts: 0,
+  lastProcessedAt: null,
   tags: [],
   todos: [],
   reminders: [],

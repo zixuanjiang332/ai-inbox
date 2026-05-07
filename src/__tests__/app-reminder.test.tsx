@@ -11,8 +11,11 @@ vi.mock("../lib/api", () => ({
   createTextItem: vi.fn(),
   ingestFolderOnce: vi.fn(),
   listHydratedItems: vi.fn(),
+  listDueReminders: vi.fn(),
+  markReminderSent: vi.fn(),
   previewNotification: vi.fn(),
   processHydratedItem: vi.fn(),
+  retryFailedItems: vi.fn(),
   validateWatchFolder: vi.fn(),
 }));
 

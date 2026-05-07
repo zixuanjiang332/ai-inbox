@@ -1,4 +1,7 @@
 import { useEffect, useState } from "react";
+import { useInboxData } from "./app/useInboxData";
+import { useProcessingQueue } from "./app/useProcessingQueue";
+import { useReminderLoop } from "./app/useReminderLoop";
 import InboxView from "./components/InboxView";
 import PendingView from "./components/PendingView";
 import SearchView from "./components/SearchView";
@@ -12,11 +15,8 @@ import {
   createFileItem,
   createTextItem,
   ingestFolderOnce,
-  listHydratedItems,
   previewNotification,
-  processHydratedItem,
 } from "./lib/api";
-import { fixtureItems } from "./lib/fixtures";
 import type {
   CreateTextItemRequest,
   FolderIngestResult,
@@ -80,9 +80,12 @@ export function mergeRetryResult(existing: InboxItem, updated: InboxItem): Inbox
 export default function App() {
   const { t } = useI18n();
   const [activeView, setActiveView] = useState<ViewId>("inbox");
-  const [items, setItems] = useState<InboxItem[]>(fixtureItems);
+  const { items, setItems } = useInboxData();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [queuedProcessingIds, setQueuedProcessingIds] = useState<Set<string>>(() => new Set());
+  const { processItems, retryFailed } = useProcessingQueue({ setItems, setError });
+  useReminderLoop({ enabled: true, setError });
 
   function reminderPresetLabel(preset: ReminderPreset) {
     const labels: Record<ReminderPreset, MessageKey> = {
@@ -95,14 +98,21 @@ export default function App() {
   }
 
   useEffect(() => {
-    listHydratedItems()
-      .then((loadedItems) => {
-        setItems(loadedItems);
-      })
-      .catch(() => {
-        setItems(fixtureItems);
-      });
-  }, []);
+    const pendingItems = items.filter(
+      (item) =>
+        (item.status === "pending" || item.status === "failed") &&
+        !queuedProcessingIds.has(item.id),
+    );
+    if (pendingItems.length === 0) {
+      return;
+    }
+    setQueuedProcessingIds((current) => {
+      const next = new Set(current);
+      pendingItems.forEach((item) => next.add(item.id));
+      return next;
+    });
+    void processItems(pendingItems);
+  }, [items, processItems, queuedProcessingIds]);
 
   async function handleCaptureText(
     text: string,
@@ -131,13 +141,9 @@ export default function App() {
 
   async function handleRetry(itemId: string) {
     setError(null);
-    try {
-      const updated = await processHydratedItem(itemId);
-      setItems((current) =>
-        current.map((item) => (item.id === itemId ? mergeRetryResult(item, updated) : item)),
-      );
-    } catch (retryError) {
-      setError(errorMessage(retryError));
+    const item = items.find((item) => item.id === itemId);
+    if (item) {
+      await processItems([item]);
     }
   }
 
@@ -225,6 +231,7 @@ export default function App() {
           <PendingView
             items={items}
             onRetry={handleRetry}
+            onRetryAll={retryFailed}
             onPreviewReminder={handlePreviewReminder}
           />
         )}
