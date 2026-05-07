@@ -1,16 +1,29 @@
+import type { ViewId } from "../App";
+import type { MessageKey } from "../i18n/messages";
+import { useI18n } from "../i18n/useI18n";
+
 interface SidebarProps {
-  activeView: string;
-  onChangeView: (view: string) => void;
+  views: ViewId[];
+  activeView: ViewId;
+  onChangeView: (view: ViewId) => void;
 }
 
-const views = ["Inbox", "Today", "Pending", "Search", "Settings"];
+const viewLabelKeys: Record<ViewId, MessageKey> = {
+  inbox: "app.view.inbox",
+  today: "app.view.today",
+  pending: "app.view.pending",
+  search: "app.view.search",
+  settings: "app.view.settings",
+};
 
-export default function Sidebar({ activeView, onChangeView }: SidebarProps) {
+export default function Sidebar({ views, activeView, onChangeView }: SidebarProps) {
+  const { t } = useI18n();
+
   return (
     <aside className="sidebar">
       <div className="brand">
         <strong>AI Inbox</strong>
-        <span>Local-first Windows inbox</span>
+        <span>{t("brand.tagline")}</span>
       </div>
       <nav className="nav-list">
         {views.map((view) => (
@@ -21,7 +34,7 @@ export default function Sidebar({ activeView, onChangeView }: SidebarProps) {
             type="button"
             onClick={() => onChangeView(view)}
           >
-            {view}
+            {t(viewLabelKeys[view])}
           </button>
         ))}
       </nav>

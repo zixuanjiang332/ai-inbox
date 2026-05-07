@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { listHydratedItems, processHydratedItem } from "../lib/api";
 import type { InboxItem } from "../lib/types";
+import { renderWithI18n } from "../test/renderWithI18n";
 
 vi.mock("../lib/api", () => ({
   createFileItem: vi.fn(),
@@ -58,7 +59,7 @@ describe("App hydrated data flow", () => {
     vi.mocked(listHydratedItems).mockResolvedValue([failedItem]);
     vi.mocked(processHydratedItem).mockResolvedValue(processedHydratedItem);
 
-    render(<App />);
+    renderWithI18n(<App />);
 
     await waitFor(() => expect(listHydratedItems).toHaveBeenCalled());
     await userEvent.click(screen.getByRole("button", { name: "Pending" }));
