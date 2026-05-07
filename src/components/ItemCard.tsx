@@ -1,4 +1,4 @@
-import type { InboxItem, ReminderPreset } from "../lib/types";
+import type { InboxItem, ReminderPreset, SourceType } from "../lib/types";
 import { formatDueLabel } from "../lib/date";
 import type { MessageKey } from "../i18n/messages";
 import { useI18n } from "../i18n/useI18n";
@@ -10,6 +10,15 @@ const reminderPresets: Array<{ labelKey: MessageKey; preset: ReminderPreset }> =
   { labelKey: "item.reminder.tonight", preset: "tonight" },
   { labelKey: "item.reminder.tomorrowMorning", preset: "tomorrow-morning" },
 ];
+
+const sourceLabelKeys: Partial<Record<SourceType, MessageKey>> = {
+  clipboard: "item.source.clipboard",
+  image: "item.source.image",
+  manual_text: "item.source.manual",
+  notification_text: "item.source.notification",
+  screenshot: "item.source.screenshot",
+  watched_folder: "item.source.watchedFolder",
+};
 
 type PreviewReminderHandler = (
   item: InboxItem,
@@ -46,13 +55,15 @@ export function invokePreviewReminder(
 
 export default function ItemCard({ item, onPreviewReminder }: ItemCardProps) {
   const { t } = useI18n();
+  const sourceLabelKey = sourceLabelKeys[item.sourceType];
+  const sourceLabel = sourceLabelKey ? t(sourceLabelKey) : item.sourceLabel;
 
   return (
     <article className="item-card">
       <div className="item-card-header">
         <div>
           <h2>{item.title || t("item.untitled")}</h2>
-          <p>{item.sourceLabel}</p>
+          <p>{sourceLabel}</p>
         </div>
         <StatusPill status={item.status} />
       </div>
@@ -70,13 +81,13 @@ export default function ItemCard({ item, onPreviewReminder }: ItemCardProps) {
             <label key={todo.id}>
               <input type="checkbox" checked={todo.completed} readOnly />
               <span>{todo.text}</span>
-              <small>{formatDueLabel(todo.dueAt)}</small>
+              <small>{todo.dueAt ? formatDueLabel(todo.dueAt) : t("item.noReminder")}</small>
             </label>
           ))}
         </div>
       )}
       {item.reminders.length > 0 && (
-        <div className="reminder-actions" aria-label="Reminder previews">
+        <div className="reminder-actions" aria-label={t("item.reminder.actionsLabel")}>
           {reminderPresets.map((action) => (
             <Button
               type="button"

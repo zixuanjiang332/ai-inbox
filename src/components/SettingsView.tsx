@@ -15,6 +15,7 @@ import {
   Input,
   Select,
   Tabs,
+  Alert,
 } from "./ui";
 
 const aiModeValues = ["basic", "open_ai_compatible", "ollama"] as const;
@@ -256,12 +257,12 @@ export default function SettingsView({ onScanWatchFolder = ingestFolderOnce }: S
             </Button>
           </form>
           {watchFolderStatus ? (
-            <p
+            <Alert
               className={`settings-status settings-status-${watchFolderStatus.kind}`}
-              role={watchFolderStatus.kind === "error" ? "alert" : "status"}
+              variant={watchFolderStatus.kind === "error" ? "error" : watchFolderStatus.kind}
             >
               {watchFolderStatus.message}
-            </p>
+            </Alert>
           ) : null}
           {watchedFolders.length > 0 ? (
             <ul className="settings-folder-list" aria-label={t("settings.watch.title")}>

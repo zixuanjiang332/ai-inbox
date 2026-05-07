@@ -43,6 +43,26 @@ describe("ItemCard", () => {
     expect(screen.getByRole("button", { name: "明早提醒" })).toBeDisabled();
   });
 
+  it("localizes known source labels and empty due labels in Chinese", () => {
+    renderWithI18n(
+      <ItemCard
+        item={{
+          ...fixtureItems[0],
+          sourceType: "clipboard",
+          sourceLabel: "Clipboard",
+          todos: [{ ...fixtureItems[0].todos[0], dueAt: null }],
+        }}
+      />,
+      { languagePreference: "zh-CN" },
+    );
+
+    expect(screen.getByText("剪贴板")).toBeInTheDocument();
+    expect(screen.getByText("无提醒")).toBeInTheDocument();
+    expect(screen.getByLabelText("提醒预览")).toBeInTheDocument();
+    expect(screen.queryByText("Clipboard")).not.toBeInTheDocument();
+    expect(screen.queryByText("No reminder")).not.toBeInTheDocument();
+  });
+
   it("catches rejected reminder preview handlers at the card boundary", () => {
     const rejectedResult = {
       catch: vi.fn(),

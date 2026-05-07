@@ -5,6 +5,7 @@ import SearchView from "./components/SearchView";
 import SettingsView from "./components/SettingsView";
 import Sidebar from "./components/Sidebar";
 import TodayView from "./components/TodayView";
+import { Alert } from "./components/ui";
 import type { MessageKey } from "./i18n/messages";
 import { useI18n } from "./i18n/useI18n";
 import {
@@ -202,9 +203,9 @@ export default function App() {
           </div>
         </header>
         {error && (
-          <div className="error-banner" role="alert">
+          <Alert className="error-banner" variant="error">
             {error}
-          </div>
+          </Alert>
         )}
         {activeView === "inbox" && (
           <InboxView
