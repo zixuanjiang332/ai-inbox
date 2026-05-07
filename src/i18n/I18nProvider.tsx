@@ -28,11 +28,27 @@ function readStoredPreference(): LanguagePreference {
   if (typeof window === "undefined") {
     return "system";
   }
-  return getValidLanguagePreference(window.localStorage.getItem(LANGUAGE_STORAGE_KEY)) ?? "system";
+  try {
+    return getValidLanguagePreference(window.localStorage.getItem(LANGUAGE_STORAGE_KEY)) ?? "system";
+  } catch {
+    return "system";
+  }
 }
 
 function readSystemLanguage(): string {
   return typeof navigator === "undefined" ? "en-US" : navigator.language;
+}
+
+function writeStoredPreference(preference: LanguagePreference) {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  try {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, preference);
+  } catch {
+    // Keep the in-memory preference even when browser storage is unavailable.
+  }
 }
 
 function interpolate(message: string, values: Record<string, string | number> = {}) {
@@ -60,6 +76,10 @@ export function I18nProvider({
   const language = resolveLanguage(preference, systemLanguage);
 
   useEffect(() => {
+    if (typeof window === "undefined" || !window.addEventListener || !window.removeEventListener) {
+      return;
+    }
+
     function handleLanguageChange() {
       setSystemLanguage(readSystemLanguage());
     }
@@ -70,7 +90,7 @@ export function I18nProvider({
 
   const setPreference = useCallback((nextPreference: LanguagePreference) => {
     setPreferenceState(nextPreference);
-    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, nextPreference);
+    writeStoredPreference(nextPreference);
   }, []);
 
   const t = useCallback(
