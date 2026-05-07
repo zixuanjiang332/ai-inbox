@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useI18n } from "../i18n/useI18n";
 import type { InboxItem, ReminderPreset } from "../lib/types";
 import ItemCard from "./ItemCard";
-import { Card, EmptyState, HelpCard, Input } from "./ui";
+import { Card, EmptyState, HelpCard, Input, Select } from "./ui";
 
 interface SearchViewProps {
   items: InboxItem[];
@@ -39,14 +39,20 @@ export default function SearchView({
 }: SearchViewProps) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
+  const [importance, setImportance] = useState("all");
+  const [todoFilter, setTodoFilter] = useState("all");
   const filteredItems = useMemo(() => {
     const value = query.trim().toLowerCase();
-    if (!value) {
-      return items;
-    }
-
-    return items.filter((item) => searchableText(item).includes(value));
-  }, [items, query]);
+    return items.filter((item) => {
+      const matchesQuery = value ? searchableText(item).includes(value) : true;
+      const matchesImportance = importance === "all" || item.importance === importance;
+      const matchesTodos =
+        todoFilter === "all" ||
+        (todoFilter === "with_todos" && item.todos.length > 0) ||
+        (todoFilter === "without_todos" && item.todos.length === 0);
+      return matchesQuery && matchesImportance && matchesTodos;
+    });
+  }, [importance, items, query, todoFilter]);
 
   return (
     <div className="view-stack">
@@ -66,6 +72,25 @@ export default function SearchView({
           placeholder={t("search.placeholder")}
         />
         <span>{t("search.matches", { count: filteredItems.length })}</span>
+      </Card>
+      <Card className="search-filter-panel">
+        <label>
+          {t("search.filter.importance")}
+          <Select value={importance} onChange={(event) => setImportance(event.target.value)}>
+            <option value="all">{t("search.filter.all")}</option>
+            <option value="high">{t("search.filter.high")}</option>
+            <option value="normal">{t("search.filter.normal")}</option>
+            <option value="low">{t("search.filter.low")}</option>
+          </Select>
+        </label>
+        <label>
+          {t("search.filter.todos")}
+          <Select value={todoFilter} onChange={(event) => setTodoFilter(event.target.value)}>
+            <option value="all">{t("search.filter.all")}</option>
+            <option value="with_todos">{t("search.filter.withTodos")}</option>
+            <option value="without_todos">{t("search.filter.withoutTodos")}</option>
+          </Select>
+        </label>
       </Card>
 
       {filteredItems.length > 0 ? (

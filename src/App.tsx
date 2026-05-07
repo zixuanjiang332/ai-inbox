@@ -9,6 +9,7 @@ import SettingsView from "./components/SettingsView";
 import Sidebar from "./components/Sidebar";
 import TodayView from "./components/TodayView";
 import ItemDetailPanel from "./components/ItemDetailPanel";
+import CommandCenter from "./components/CommandCenter";
 import { Alert } from "./components/ui";
 import type { MessageKey } from "./i18n/messages";
 import { useI18n } from "./i18n/useI18n";
@@ -89,6 +90,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [queuedProcessingIds, setQueuedProcessingIds] = useState<Set<string>>(() => new Set());
   const { processItems, retryFailed } = useProcessingQueue({ setItems, setError });
   useReminderLoop({ enabled: true, setError });
@@ -283,6 +285,9 @@ export default function App() {
             <h1>{activeViewLabel}</h1>
             <p>{activeViewSubtitle}</p>
           </div>
+          <button className="command-button" type="button" onClick={() => setCommandOpen(true)}>
+            {t("command.open")}
+          </button>
         </header>
         {error && (
           <Alert className="error-banner" variant="error">
@@ -332,6 +337,11 @@ export default function App() {
           onToggleTodo={handleToggleTodo}
           onArchive={handleArchiveItem}
           onDelete={handleDeleteItem}
+        />
+        <CommandCenter
+          open={commandOpen}
+          items={items}
+          onClose={() => setCommandOpen(false)}
         />
       </section>
     </main>
