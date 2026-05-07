@@ -1936,6 +1936,29 @@ mod tests {
     }
 
     #[test]
+    fn due_reminders_skip_invalid_stored_times_and_keep_valid_due_items() {
+        let conn = setup_test_db();
+        let item = insert_text_item(&conn, sample_create_text_item("Reminder source")).unwrap();
+        let valid_reminder = create_reminder(
+            &conn,
+            &item.id,
+            "Send report".to_string(),
+            "2026-05-07T09:00:00Z".to_string(),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO reminders (id, item_id, text, remind_at, status) VALUES (?1, ?2, ?3, ?4, 'scheduled')",
+            params!["reminder-invalid", item.id.as_str(), "Broken reminder", "not-a-time"],
+        )
+        .unwrap();
+
+        let due_items = list_due_reminders(&conn, "2026-05-07T10:00:00Z").unwrap();
+
+        assert_eq!(due_items.len(), 1);
+        assert_eq!(due_items[0].reminder.id, valid_reminder.id);
+    }
+
+    #[test]
     fn due_reminders_reject_invalid_now() {
         let conn = setup_test_db();
         let error = list_due_reminders(&conn, "not-a-time").unwrap_err();

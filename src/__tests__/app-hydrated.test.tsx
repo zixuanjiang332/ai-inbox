@@ -1,7 +1,8 @@
-import { screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import App from "../App";
+import { useInboxData } from "../app/useInboxData";
 import { listHydratedItems, processHydratedItem } from "../lib/api";
 import { fixtureItems } from "../lib/fixtures";
 import type { InboxItem } from "../lib/types";
@@ -70,6 +71,22 @@ const processedHydratedItem: InboxItem = {
   reminders: [],
 };
 
+function InboxDataHarness() {
+  const { items, error, loadItems } = useInboxData();
+
+  return (
+    <section>
+      <button type="button" onClick={() => void loadItems()}>
+        Reload
+      </button>
+      {error && <div role="alert">{error}</div>}
+      {items.map((item) => (
+        <article key={item.id}>{item.title}</article>
+      ))}
+    </section>
+  );
+}
+
 describe("App hydrated data flow", () => {
   it("surfaces real backend load errors without showing fixture cards", async () => {
     vi.mocked(listHydratedItems).mockRejectedValue(new Error("database is locked"));
@@ -93,6 +110,21 @@ describe("App hydrated data flow", () => {
 
     expect(await screen.findByText(fixtureItems[0].title)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("clears previously visible items when a later real backend load fails", async () => {
+    vi.mocked(listHydratedItems)
+      .mockResolvedValueOnce([failedItem])
+      .mockRejectedValueOnce(new Error("database is locked"));
+
+    render(<InboxDataHarness />);
+
+    expect(await screen.findByText("发票提醒")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("database is locked");
+    expect(screen.queryByText("发票提醒")).not.toBeInTheDocument();
   });
 
   it("loads hydrated items and keeps processed relationships after retry", async () => {

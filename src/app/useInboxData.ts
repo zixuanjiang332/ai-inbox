@@ -49,6 +49,7 @@ export function useInboxData(initialItems: InboxItem[] = []): InboxDataState {
         setItems(fixtureItems);
         return fixtureItems;
       }
+      setItems([]);
       setError(errorMessage(loadError));
       return [];
     } finally {
