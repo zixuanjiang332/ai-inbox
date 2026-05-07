@@ -85,13 +85,28 @@ describe("useProcessingQueue", () => {
 
   it("keeps automatic processing local when provider settings are unavailable", async () => {
     const pending = { ...fixtureItems[0], id: "pending-local", status: "pending" as const };
-    vi.mocked(processHydratedItem).mockResolvedValue({ ...pending, status: "processed" });
+    vi.mocked(processHydratedItem).mockResolvedValue({
+      ...pending,
+      status: "processed",
+      title: "Processed local item",
+    });
     const setItems = vi.fn();
 
     const { result } = renderHook(() => useProcessingQueue({ setItems, setError: vi.fn() }));
     await act(async () => result.current.processItems([pending]));
 
     expect(processHydratedItem).toHaveBeenCalledWith("pending-local");
+    expect(setItems).toHaveBeenCalledWith(expect.any(Function));
+
+    const updater = setItems.mock.calls[0]?.[0];
+    expect(typeof updater).toBe("function");
+    const updatedItems = updater([pending]);
+    expect(updatedItems).toHaveLength(1);
+    expect(updatedItems[0]).toMatchObject({
+      id: "pending-local",
+      status: "processed",
+      title: "Processed local item",
+    });
   });
 });
 
