@@ -12,6 +12,8 @@ import type {
   BackendImportMetadata,
   BackendInboxItem,
   BackendProcessingBatchResult,
+  BackendProviderTestRequest,
+  BackendProviderTestResult,
   CreateReminderInput,
   CreateTextItemRequest,
   DueReminder,
@@ -19,6 +21,8 @@ import type {
   InboxItem,
   ImportMetadata,
   ProcessingBatchResult,
+  ProviderTestRequest,
+  ProviderTestResult,
   Reminder,
   Todo,
   UpdateItemInput,
@@ -163,6 +167,12 @@ function toBackendAssistantAction(input: AssistantActionRequest): BackendAssista
     ...(input.text !== undefined ? { text: input.text } : {}),
     ...(input.itemId !== undefined ? { item_id: input.itemId } : {}),
     ...(input.query !== undefined ? { query: input.query } : {}),
+    ...(input.apiKey !== undefined ? { api_key: input.apiKey } : {}),
+  };
+}
+
+function toBackendProviderTest(input: ProviderTestRequest): BackendProviderTestRequest {
+  return {
     ...(input.apiKey !== undefined ? { api_key: input.apiKey } : {}),
   };
 }
@@ -344,6 +354,12 @@ export async function saveSettings(settings: AppSettings): Promise<AppSettings> 
     }
     throw error;
   }
+}
+
+export async function testProvider(input: ProviderTestRequest): Promise<ProviderTestResult> {
+  return invoke<BackendProviderTestResult>("test_provider", {
+    input: toBackendProviderTest(input),
+  });
 }
 
 export async function runAssistantAction(

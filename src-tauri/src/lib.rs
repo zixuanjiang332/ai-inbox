@@ -4,6 +4,7 @@ mod errors;
 mod files;
 mod models;
 mod processor;
+mod provider_runtime;
 mod providers;
 mod reminders;
 mod watchers;
@@ -161,6 +162,7 @@ pub fn run() {
             commands::mark_reminder_sent,
             commands::get_settings,
             commands::save_settings,
+            commands::test_provider,
             commands::run_assistant_action,
             commands::validate_watch_folder,
             commands::ingest_folder_once,

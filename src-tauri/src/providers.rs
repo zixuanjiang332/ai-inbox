@@ -1,4 +1,4 @@
-use crate::models::{Enrichment, ProviderConfig, ProviderMode};
+use crate::models::{AppSettings, Enrichment, ProviderConfig, ProviderMode};
 use crate::processor;
 use std::time::Duration;
 
@@ -10,6 +10,15 @@ pub fn default_provider_config() -> ProviderConfig {
         base_url: None,
         model: None,
         local_only: true,
+    }
+}
+
+pub fn provider_config_from_settings(settings: &AppSettings) -> ProviderConfig {
+    ProviderConfig {
+        mode: settings.provider_mode.clone(),
+        base_url: settings.base_url.clone(),
+        model: settings.model.clone(),
+        local_only: settings.local_only,
     }
 }
 
@@ -30,7 +39,8 @@ pub fn enrich_with_provider_blocking(
         .model
         .as_ref()
         .ok_or_else(|| "Provider model is required".to_string())?;
-    let key = api_key.ok_or_else(|| "API key is required when cloud mode is enabled".to_string())?;
+    let key =
+        api_key.ok_or_else(|| "API key is required when cloud mode is enabled".to_string())?;
     let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
     let prompt = build_enrichment_prompt(text);
 

@@ -17,6 +17,7 @@ import {
   runAssistantAction,
   searchItems,
   saveSettings,
+  testProvider,
   updateItem,
   updateTodo,
   validateWatchFolder,
@@ -405,6 +406,23 @@ describe("hydrated items", () => {
     ).resolves.toMatchObject({
       providerMode: "ollama",
       baseUrl: "http://localhost:11434/v1",
+    });
+  });
+
+  it("invokes provider test with a session api key", async () => {
+    vi.mocked(invoke).mockResolvedValue({
+      status: "success",
+      mode: "open_ai_compatible",
+      model: "gpt-4o-mini",
+      message: "Connected to gpt-4o-mini.",
+    });
+
+    await expect(testProvider({ apiKey: "session-key" })).resolves.toMatchObject({
+      status: "success",
+      model: "gpt-4o-mini",
+    });
+    expect(invoke).toHaveBeenCalledWith("test_provider", {
+      input: { api_key: "session-key" },
     });
   });
 });

@@ -204,6 +204,28 @@ export interface BackendAppSettings {
   send_for_enrichment: boolean;
 }
 
+export interface ProviderTestRequest {
+  apiKey?: string;
+}
+
+export interface BackendProviderTestRequest {
+  api_key?: string;
+}
+
+export interface ProviderTestResult {
+  status: string;
+  mode: ProviderMode;
+  model: string | null;
+  message: string;
+}
+
+export interface BackendProviderTestResult {
+  status: string;
+  mode: ProviderMode;
+  model: string | null;
+  message: string;
+}
+
 export interface AssistantActionRequest {
   action: string;
   text?: string;

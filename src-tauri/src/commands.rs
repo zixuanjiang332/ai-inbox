@@ -2,7 +2,8 @@ use crate::db;
 use crate::errors::AppResult;
 use crate::models::{
     AppSettings, AssistantActionRequest, AssistantActionResponse, CreateTextItem, DueReminder,
-    HydratedInboxItem, ImportMetadata, InboxItem, ReminderRecord, TodoRecord,
+    HydratedInboxItem, ImportMetadata, InboxItem, ProviderTestRequest, ProviderTestResult,
+    ReminderRecord, TodoRecord,
 };
 use crate::processor;
 use rusqlite::Connection;
@@ -266,6 +267,14 @@ pub fn save_settings_in_state(state: &AppState, settings: AppSettings) -> AppRes
     db::save_app_settings(&conn, &settings)
 }
 
+pub fn test_provider_in_state(
+    state: &AppState,
+    input: ProviderTestRequest,
+) -> AppResult<ProviderTestResult> {
+    let settings = get_settings_in_state(state)?;
+    crate::provider_runtime::test_provider_config(&settings, input.api_key.as_deref())
+}
+
 pub fn run_assistant_action_in_state(
     state: &AppState,
     input: AssistantActionRequest,
@@ -515,6 +524,14 @@ pub fn save_settings(
 }
 
 #[tauri::command]
+pub fn test_provider(
+    state: State<'_, AppState>,
+    input: ProviderTestRequest,
+) -> Result<ProviderTestResult, String> {
+    test_provider_in_state(&state, input).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
 pub fn run_assistant_action(
     state: State<'_, AppState>,
     input: AssistantActionRequest,
@@ -556,9 +573,17 @@ pub fn preview_notification(
 mod tests {
     use super::*;
     use crate::db::migrate;
-    use crate::models::SourceType;
+    use crate::models::{ProviderMode, ProviderTestRequest, SourceType};
     use rusqlite::Connection;
     use std::sync::Mutex;
+
+    fn test_state() -> AppState {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        AppState {
+            conn: Mutex::new(conn),
+        }
+    }
 
     #[test]
     fn command_helpers_create_and_list_items() {
@@ -616,6 +641,26 @@ mod tests {
 
         assert!(enrichment.summary.contains("周报"));
         assert!(enrichment.tags.contains(&"工作".to_string()));
+    }
+
+    #[test]
+    fn test_provider_uses_saved_settings_and_session_key() {
+        let state = test_state();
+        save_settings_in_state(
+            &state,
+            AppSettings {
+                provider_mode: ProviderMode::Ollama,
+                base_url: Some("http://localhost:11434/v1".to_string()),
+                model: Some("llama3.1".to_string()),
+                local_only: false,
+                send_for_enrichment: true,
+            },
+        )
+        .unwrap();
+
+        let result = test_provider_in_state(&state, ProviderTestRequest { api_key: None }).unwrap();
+
+        assert_eq!(result.mode, ProviderMode::Ollama);
     }
 
     #[test]
