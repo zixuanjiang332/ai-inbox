@@ -1,9 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import SearchView from "../components/SearchView";
 import { fixtureItems } from "../lib/fixtures";
 import type { InboxItem } from "../lib/types";
+import { renderWithI18n } from "../test/renderWithI18n";
 
 const nonMatchingItem: InboxItem = {
   ...fixtureItems[0],
@@ -20,7 +21,7 @@ const nonMatchingItem: InboxItem = {
 
 describe("SearchView", () => {
   it("keeps matching items visible and filters non-matching items", async () => {
-    render(<SearchView items={[...fixtureItems, nonMatchingItem]} />);
+    renderWithI18n(<SearchView items={[...fixtureItems, nonMatchingItem]} />);
 
     await userEvent.type(screen.getByLabelText("Search inbox"), "验证码");
 
@@ -29,7 +30,7 @@ describe("SearchView", () => {
   });
 
   it("shows an empty result state for a query with no matches", async () => {
-    render(<SearchView items={[...fixtureItems, nonMatchingItem]} />);
+    renderWithI18n(<SearchView items={[...fixtureItems, nonMatchingItem]} />);
 
     await userEvent.type(screen.getByLabelText("Search inbox"), "不存在的关键词");
 

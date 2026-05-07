@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { fixtureItems } from "../lib/fixtures";
 import { listHydratedItems, previewNotification } from "../lib/api";
+import { renderWithI18n } from "../test/renderWithI18n";
 
 vi.mock("../lib/api", () => ({
   createFileItem: vi.fn(),
@@ -24,7 +25,7 @@ describe("App reminder previews", () => {
     vi.mocked(listHydratedItems).mockResolvedValue(fixtureItems);
     vi.mocked(previewNotification).mockRejectedValue(new Error("notifications unavailable"));
 
-    render(<App />);
+    renderWithI18n(<App />);
 
     await waitFor(() => expect(listHydratedItems).toHaveBeenCalled());
     await userEvent.click(screen.getByRole("button", { name: "Tomorrow morning" }));
@@ -45,7 +46,7 @@ describe("App reminder previews", () => {
     ]);
     vi.mocked(previewNotification).mockResolvedValue(undefined);
 
-    render(<App />);
+    renderWithI18n(<App />);
 
     await waitFor(() => expect(listHydratedItems).toHaveBeenCalled());
     await userEvent.click(screen.getByRole("button", { name: "Remind in 30 minutes" }));

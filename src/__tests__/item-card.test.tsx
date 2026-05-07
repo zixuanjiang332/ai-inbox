@@ -1,21 +1,22 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import ItemCard, { invokePreviewReminder } from "../components/ItemCard";
 import { fixtureItems } from "../lib/fixtures";
+import { renderWithI18n } from "../test/renderWithI18n";
 
 describe("ItemCard", () => {
   it("shows title, summary, status, and tags", () => {
-    render(<ItemCard item={fixtureItems[0]} />);
+    renderWithI18n(<ItemCard item={fixtureItems[0]} />);
 
     expect(screen.getByText("客户反馈：登录验证码收不到")).toBeInTheDocument();
     expect(screen.getByText(/需要检查短信通道/)).toBeInTheDocument();
-    expect(screen.getByText("processed")).toBeInTheDocument();
+    expect(screen.getByText("Processed")).toBeInTheDocument();
     expect(screen.getByText("工作")).toBeInTheDocument();
   });
 
   it("disables reminder presets until a preview handler is provided", () => {
-    render(<ItemCard item={fixtureItems[0]} />);
+    renderWithI18n(<ItemCard item={fixtureItems[0]} />);
 
     expect(screen.getByRole("button", { name: "Remind in 30 minutes" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Tonight" })).toBeDisabled();
@@ -24,11 +25,22 @@ describe("ItemCard", () => {
 
   it("passes reminder preset selections to the preview handler", async () => {
     const onPreviewReminder = vi.fn();
-    render(<ItemCard item={fixtureItems[0]} onPreviewReminder={onPreviewReminder} />);
+    renderWithI18n(<ItemCard item={fixtureItems[0]} onPreviewReminder={onPreviewReminder} />);
 
     await userEvent.click(screen.getByRole("button", { name: "Tonight" }));
 
     expect(onPreviewReminder).toHaveBeenCalledWith(fixtureItems[0], "tonight");
+  });
+
+  it("localizes fallback title and reminder presets in Chinese", () => {
+    renderWithI18n(<ItemCard item={{ ...fixtureItems[0], title: "" }} />, {
+      languagePreference: "zh-CN",
+    });
+
+    expect(screen.getByRole("heading", { name: "未命名收集" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "30 分钟后提醒" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "今晚提醒" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "明早提醒" })).toBeDisabled();
   });
 
   it("catches rejected reminder preview handlers at the card boundary", () => {

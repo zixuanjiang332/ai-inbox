@@ -1,11 +1,13 @@
 import type { InboxItem, ReminderPreset } from "../lib/types";
 import { formatDueLabel } from "../lib/date";
+import type { MessageKey } from "../i18n/messages";
+import { useI18n } from "../i18n/useI18n";
 import StatusPill from "./StatusPill";
 
-const reminderPresets: Array<{ label: string; preset: ReminderPreset }> = [
-  { label: "Remind in 30 minutes", preset: "thirty-minutes" },
-  { label: "Tonight", preset: "tonight" },
-  { label: "Tomorrow morning", preset: "tomorrow-morning" },
+const reminderPresets: Array<{ labelKey: MessageKey; preset: ReminderPreset }> = [
+  { labelKey: "item.reminder.thirtyMinutes", preset: "thirty-minutes" },
+  { labelKey: "item.reminder.tonight", preset: "tonight" },
+  { labelKey: "item.reminder.tomorrowMorning", preset: "tomorrow-morning" },
 ];
 
 type PreviewReminderHandler = (
@@ -42,11 +44,13 @@ export function invokePreviewReminder(
 }
 
 export default function ItemCard({ item, onPreviewReminder }: ItemCardProps) {
+  const { t } = useI18n();
+
   return (
     <article className="item-card">
       <div className="item-card-header">
         <div>
-          <h2>{item.title || "Untitled capture"}</h2>
+          <h2>{item.title || t("item.untitled")}</h2>
           <p>{item.sourceLabel}</p>
         </div>
         <StatusPill status={item.status} />
@@ -79,7 +83,7 @@ export default function ItemCard({ item, onPreviewReminder }: ItemCardProps) {
               key={action.preset}
               onClick={() => invokePreviewReminder(onPreviewReminder, item, action.preset)}
             >
-              {action.label}
+              {t(action.labelKey)}
             </button>
           ))}
         </div>
