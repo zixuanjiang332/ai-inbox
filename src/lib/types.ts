@@ -348,3 +348,96 @@ export interface BackendAssistantActionResponse {
   body: string;
   item_ids: string[];
 }
+
+export type AssistantActionKind =
+  | "clean_text"
+  | "summarize_text"
+  | "rewrite_text"
+  | "translate_zh"
+  | "translate_en"
+  | "extract_todos"
+  | "extract_reminders"
+  | "search"
+  | "summarize_today"
+  | "summarize_items"
+  | "apply_tags"
+  | "archive_items"
+  | "retry_items";
+
+export type AssistantActionScopeKind =
+  | "typed_input"
+  | "clipboard"
+  | "current_item"
+  | "selected_items"
+  | "today"
+  | "all_active";
+
+export interface AssistantActionScope {
+  kind: AssistantActionScopeKind;
+  text?: string;
+  itemId?: string;
+  itemIds: string[];
+  query?: string;
+}
+
+export interface BackendAssistantActionScope {
+  kind: AssistantActionScopeKind;
+  text?: string;
+  item_id?: string;
+  item_ids: string[];
+  query?: string;
+}
+
+export interface AssistantActionProposal {
+  id: string;
+  kind: string;
+  label: string;
+  payloadJson: string;
+}
+
+export interface BackendAssistantActionProposal {
+  id: string;
+  kind: string;
+  label: string;
+  payload_json: string;
+}
+
+export interface AssistantActionResult {
+  title: string;
+  body: string;
+  itemIds: string[];
+  proposals: AssistantActionProposal[];
+  providerUsed: boolean;
+}
+
+export interface BackendAssistantActionResult {
+  title: string;
+  body: string;
+  item_ids: string[];
+  proposals: BackendAssistantActionProposal[];
+  provider_used: boolean;
+}
+
+export interface RunAssistantActionV2Input {
+  actionKind: AssistantActionKind;
+  scope: AssistantActionScope;
+  apiKey?: string;
+}
+
+export interface BackendRunAssistantActionV2Input {
+  action_kind: AssistantActionKind;
+  scope: BackendAssistantActionScope;
+  api_key?: string;
+}
+
+export interface ApplyAssistantProposalInput {
+  kind: string;
+  payloadJson: string;
+  confirmed: boolean;
+}
+
+export interface BackendApplyAssistantProposalInput {
+  kind: string;
+  payload_json: string;
+  confirmed: boolean;
+}

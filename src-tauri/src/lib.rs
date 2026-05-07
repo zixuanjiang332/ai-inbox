@@ -1,3 +1,4 @@
+mod actions;
 mod commands;
 mod db;
 mod errors;
@@ -175,6 +176,8 @@ pub fn run() {
             commands::save_settings,
             commands::test_provider,
             commands::run_assistant_action,
+            commands::run_assistant_action_v2,
+            commands::apply_assistant_proposal,
             commands::validate_watch_folder,
             commands::ingest_folder_once,
             commands::preview_notification

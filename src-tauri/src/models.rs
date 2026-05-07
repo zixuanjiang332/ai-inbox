@@ -247,3 +247,106 @@ pub struct AssistantActionResponse {
     pub body: String,
     pub item_ids: Vec<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AssistantActionKind {
+    CleanText,
+    SummarizeText,
+    RewriteText,
+    TranslateZh,
+    TranslateEn,
+    ExtractTodos,
+    ExtractReminders,
+    Search,
+    SummarizeToday,
+    SummarizeItems,
+    ApplyTags,
+    ArchiveItems,
+    RetryItems,
+}
+
+impl AssistantActionKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            AssistantActionKind::CleanText => "clean_text",
+            AssistantActionKind::SummarizeText => "summarize_text",
+            AssistantActionKind::RewriteText => "rewrite_text",
+            AssistantActionKind::TranslateZh => "translate_zh",
+            AssistantActionKind::TranslateEn => "translate_en",
+            AssistantActionKind::ExtractTodos => "extract_todos",
+            AssistantActionKind::ExtractReminders => "extract_reminders",
+            AssistantActionKind::Search => "search",
+            AssistantActionKind::SummarizeToday => "summarize_today",
+            AssistantActionKind::SummarizeItems => "summarize_items",
+            AssistantActionKind::ApplyTags => "apply_tags",
+            AssistantActionKind::ArchiveItems => "archive_items",
+            AssistantActionKind::RetryItems => "retry_items",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AssistantActionScopeKind {
+    TypedInput,
+    Clipboard,
+    CurrentItem,
+    SelectedItems,
+    Today,
+    AllActive,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AssistantActionScope {
+    pub kind: AssistantActionScopeKind,
+    pub text: Option<String>,
+    pub item_id: Option<String>,
+    #[serde(default)]
+    pub item_ids: Vec<String>,
+    pub query: Option<String>,
+}
+
+impl AssistantActionScope {
+    #[cfg(test)]
+    pub fn typed_input(text: impl Into<String>) -> Self {
+        Self {
+            kind: AssistantActionScopeKind::TypedInput,
+            text: Some(text.into()),
+            item_id: None,
+            item_ids: Vec::new(),
+            query: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AssistantActionProposal {
+    pub id: String,
+    pub kind: String,
+    pub label: String,
+    pub payload_json: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AssistantActionResult {
+    pub title: String,
+    pub body: String,
+    pub item_ids: Vec<String>,
+    pub proposals: Vec<AssistantActionProposal>,
+    pub provider_used: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RunAssistantActionV2Input {
+    pub action_kind: AssistantActionKind,
+    pub scope: AssistantActionScope,
+    pub api_key: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ApplyAssistantProposalInput {
+    pub kind: String,
+    pub payload_json: String,
+    pub confirmed: bool,
+}

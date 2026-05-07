@@ -37,6 +37,25 @@ pub fn resolve_provider_execution(
     Ok(config)
 }
 
+pub fn resolve_assistant_action_provider(
+    settings: &AppSettings,
+    api_key: Option<&str>,
+) -> AppResult<ProviderConfig> {
+    if settings.local_only {
+        return Err(AppError::InvalidRequest(
+            "Local-only mode is enabled.".to_string(),
+        ));
+    }
+
+    if matches!(settings.provider_mode, ProviderMode::Basic) {
+        return Err(AppError::InvalidRequest(
+            "A provider is required for this action.".to_string(),
+        ));
+    }
+
+    resolve_provider_execution(settings, api_key)
+}
+
 pub fn resolve_background_processing_provider(settings: &AppSettings) -> ProviderConfig {
     if matches!(settings.provider_mode, ProviderMode::Basic)
         || settings.local_only

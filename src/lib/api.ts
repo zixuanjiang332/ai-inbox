@@ -4,10 +4,15 @@ import type {
   AssistantActionHistoryEntry,
   AssistantActionRequest,
   AssistantActionResponse,
+  AssistantActionResult,
+  ApplyAssistantProposalInput,
+  BackendApplyAssistantProposalInput,
   BackendAssistantActionHistoryEntry,
   BackendAppSettings,
   BackendAssistantActionRequest,
   BackendAssistantActionResponse,
+  BackendAssistantActionResult,
+  BackendAssistantActionScope,
   BackendDueReminder,
   BackendFolderIngestResult,
   BackendHydratedInboxItem,
@@ -16,6 +21,7 @@ import type {
   BackendProcessingBatchResult,
   BackendProviderTestRequest,
   BackendProviderTestResult,
+  BackendRunAssistantActionV2Input,
   BackendSavedAssistantAction,
   BackendWatchedFolder,
   BackendWatchedFolderScanResult,
@@ -29,6 +35,7 @@ import type {
   ProviderTestRequest,
   ProviderTestResult,
   Reminder,
+  RunAssistantActionV2Input,
   SavedAssistantAction,
   Todo,
   UpdateItemInput,
@@ -255,6 +262,38 @@ function toBackendAssistantAction(input: AssistantActionRequest): BackendAssista
   };
 }
 
+function toBackendAssistantActionScope(
+  scope: RunAssistantActionV2Input["scope"],
+): BackendAssistantActionScope {
+  return {
+    kind: scope.kind,
+    ...(scope.text !== undefined ? { text: scope.text } : {}),
+    ...(scope.itemId !== undefined ? { item_id: scope.itemId } : {}),
+    item_ids: scope.itemIds,
+    ...(scope.query !== undefined ? { query: scope.query } : {}),
+  };
+}
+
+function toBackendAssistantActionV2(
+  input: RunAssistantActionV2Input,
+): BackendRunAssistantActionV2Input {
+  return {
+    action_kind: input.actionKind,
+    scope: toBackendAssistantActionScope(input.scope),
+    ...(input.apiKey !== undefined ? { api_key: input.apiKey } : {}),
+  };
+}
+
+function toBackendAssistantProposal(
+  input: ApplyAssistantProposalInput,
+): BackendApplyAssistantProposalInput {
+  return {
+    kind: input.kind,
+    payload_json: input.payloadJson,
+    confirmed: input.confirmed,
+  };
+}
+
 function toBackendProviderTest(input: ProviderTestRequest): BackendProviderTestRequest {
   return {
     ...(input.apiKey !== undefined ? { api_key: input.apiKey } : {}),
@@ -268,6 +307,23 @@ function fromBackendAssistantAction(
     title: response.title,
     body: response.body,
     itemIds: response.item_ids,
+  };
+}
+
+function fromBackendAssistantActionResult(
+  response: BackendAssistantActionResult,
+): AssistantActionResult {
+  return {
+    title: response.title,
+    body: response.body,
+    itemIds: response.item_ids,
+    proposals: response.proposals.map((proposal) => ({
+      id: proposal.id,
+      kind: proposal.kind,
+      label: proposal.label,
+      payloadJson: proposal.payload_json,
+    })),
+    providerUsed: response.provider_used,
   };
 }
 
@@ -515,4 +571,22 @@ export async function runAssistantAction(
     input: toBackendAssistantAction(input),
   });
   return fromBackendAssistantAction(response);
+}
+
+export async function runAssistantActionV2(
+  input: RunAssistantActionV2Input,
+): Promise<AssistantActionResult> {
+  const response = await invoke<BackendAssistantActionResult>("run_assistant_action_v2", {
+    input: toBackendAssistantActionV2(input),
+  });
+  return fromBackendAssistantActionResult(response);
+}
+
+export async function applyAssistantProposal(
+  input: ApplyAssistantProposalInput,
+): Promise<AssistantActionResult> {
+  const response = await invoke<BackendAssistantActionResult>("apply_assistant_proposal", {
+    input: toBackendAssistantProposal(input),
+  });
+  return fromBackendAssistantActionResult(response);
 }

@@ -20,6 +20,8 @@ import {
   removeWatchedFolder,
   processHydratedItem,
   retryFailedItems,
+  applyAssistantProposal,
+  runAssistantActionV2,
   runAssistantAction,
   searchItems,
   saveSettings,
@@ -559,6 +561,63 @@ describe("hydrated items", () => {
     ).resolves.toMatchObject({ body: "hello world" });
     expect(invoke).toHaveBeenCalledWith("run_assistant_action", {
       input: { action: "clean_text", text: "hello\r\nworld" },
+    });
+  });
+
+  it("invokes typed assistant actions and proposals", async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce({
+        title: "Clean text",
+        body: "hello world",
+        item_ids: [],
+        proposals: [
+          {
+            id: "proposal-1",
+            kind: "create_card",
+            label: "Save as card",
+            payload_json: "{\"text\":\"hello world\"}",
+          },
+        ],
+        provider_used: false,
+      })
+      .mockResolvedValueOnce({
+        title: "Created card",
+        body: "Saved hello world",
+        item_ids: ["item-1"],
+        proposals: [],
+        provider_used: false,
+      });
+
+    await expect(
+      runAssistantActionV2({
+        actionKind: "clean_text",
+        scope: { kind: "typed_input", text: "hello\r\nworld", itemIds: [] },
+      }),
+    ).resolves.toMatchObject({
+      title: "Clean text",
+      proposals: [{ kind: "create_card", payloadJson: "{\"text\":\"hello world\"}" }],
+      providerUsed: false,
+    });
+    expect(invoke).toHaveBeenCalledWith("run_assistant_action_v2", {
+      input: {
+        action_kind: "clean_text",
+        scope: { kind: "typed_input", text: "hello\r\nworld", item_ids: [] },
+      },
+    });
+
+    await expect(
+      applyAssistantProposal({
+        kind: "create_card",
+        payloadJson: "{\"text\":\"hello world\"}",
+        confirmed: true,
+      }),
+    ).resolves.toMatchObject({ itemIds: ["item-1"] });
+    expect(invoke).toHaveBeenCalledWith("apply_assistant_proposal", {
+      input: {
+        kind: "create_card",
+        payload_json: "{\"text\":\"hello world\"}",
+        confirmed: true,
+      },
     });
   });
 

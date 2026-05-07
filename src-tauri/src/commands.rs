@@ -1,9 +1,10 @@
 use crate::db;
 use crate::errors::{AppError, AppResult};
 use crate::models::{
-    AppSettings, AssistantActionHistoryEntry, AssistantActionRequest, AssistantActionResponse,
-    CreateTextItem, DueReminder, HydratedInboxItem, ImportMetadata, InboxItem, ProviderTestRequest,
-    ProviderTestResult, ReminderRecord, SavedAssistantAction, TodoRecord, WatchedFolder,
+    AppSettings, ApplyAssistantProposalInput, AssistantActionHistoryEntry, AssistantActionRequest,
+    AssistantActionResponse, AssistantActionResult, CreateTextItem, DueReminder, HydratedInboxItem,
+    ImportMetadata, InboxItem, ProviderTestRequest, ProviderTestResult, ReminderRecord,
+    RunAssistantActionV2Input, SavedAssistantAction, TodoRecord, WatchedFolder,
     WatchedFolderScanResult,
 };
 use crate::processor;
@@ -501,6 +502,20 @@ pub fn run_assistant_action_in_state(
     }
 }
 
+pub fn run_assistant_action_v2_in_state(
+    state: &AppState,
+    input: RunAssistantActionV2Input,
+) -> AppResult<AssistantActionResult> {
+    crate::actions::run_action_in_state(state, input)
+}
+
+pub fn apply_assistant_proposal_in_state(
+    state: &AppState,
+    input: ApplyAssistantProposalInput,
+) -> AppResult<AssistantActionResult> {
+    crate::actions::apply_proposal_in_state(state, input)
+}
+
 fn compact_text(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -804,6 +819,24 @@ pub fn run_assistant_action(
     input: AssistantActionRequest,
 ) -> Result<AssistantActionResponse, String> {
     run_assistant_action_in_state(&state, input).map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn run_assistant_action_v2(
+    state: State<'_, AppState>,
+    input: RunAssistantActionV2Input,
+) -> Result<AssistantActionResult, String> {
+    run_assistant_action_v2_in_state(&state, input)
+        .map_err(|error| error.user_message().to_string())
+}
+
+#[tauri::command]
+pub fn apply_assistant_proposal(
+    state: State<'_, AppState>,
+    input: ApplyAssistantProposalInput,
+) -> Result<AssistantActionResult, String> {
+    apply_assistant_proposal_in_state(&state, input)
+        .map_err(|error| error.user_message().to_string())
 }
 
 #[tauri::command]
@@ -1319,5 +1352,46 @@ mod tests {
         .unwrap();
 
         assert!(summary.body.len() <= 143);
+    }
+
+    #[test]
+    fn assistant_action_v2_clean_text_returns_proposal() {
+        let state = test_state();
+
+        let result = run_assistant_action_v2_in_state(
+            &state,
+            crate::models::RunAssistantActionV2Input {
+                action_kind: crate::models::AssistantActionKind::CleanText,
+                scope: crate::models::AssistantActionScope::typed_input(" hello\r\n world "),
+                api_key: None,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(result.title, "Clean text");
+        assert!(result
+            .proposals
+            .iter()
+            .any(|proposal| proposal.kind == "create_card"));
+    }
+
+    #[test]
+    fn assistant_action_proposal_rejects_unconfirmed_archive() {
+        let state = test_state();
+        let item =
+            create_text_item_in_state(&state, sample_create_text_item("Archive me")).unwrap();
+        let payload_json = serde_json::json!({ "item_ids": [item.id] }).to_string();
+
+        let error = apply_assistant_proposal_in_state(
+            &state,
+            crate::models::ApplyAssistantProposalInput {
+                kind: "archive_items".to_string(),
+                payload_json,
+                confirmed: false,
+            },
+        )
+        .unwrap_err();
+
+        assert_eq!(error.user_message(), "This action requires confirmation.");
     }
 }
