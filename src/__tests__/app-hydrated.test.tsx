@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { listHydratedItems, processHydratedItem } from "../lib/api";
+import { fixtureItems } from "../lib/fixtures";
 import type { InboxItem } from "../lib/types";
 import { renderWithI18n } from "../test/renderWithI18n";
 
@@ -70,6 +71,30 @@ const processedHydratedItem: InboxItem = {
 };
 
 describe("App hydrated data flow", () => {
+  it("surfaces real backend load errors without showing fixture cards", async () => {
+    vi.mocked(listHydratedItems).mockRejectedValue(new Error("database is locked"));
+
+    renderWithI18n(<App />);
+
+    await waitFor(() => expect(listHydratedItems).toHaveBeenCalled());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("database is locked");
+    expect(screen.queryByText(fixtureItems[0].title)).not.toBeInTheDocument();
+  });
+
+  it("uses fixture cards without an error for browser preview invoke availability failures", async () => {
+    vi.mocked(listHydratedItems).mockRejectedValue(
+      new TypeError("Cannot read properties of undefined (reading 'invoke')"),
+    );
+
+    renderWithI18n(<App />);
+
+    await waitFor(() => expect(listHydratedItems).toHaveBeenCalled());
+
+    expect(await screen.findByText(fixtureItems[0].title)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("loads hydrated items and keeps processed relationships after retry", async () => {
     vi.mocked(listHydratedItems).mockResolvedValue([failedItem]);
     vi.mocked(processHydratedItem).mockResolvedValue(processedHydratedItem);

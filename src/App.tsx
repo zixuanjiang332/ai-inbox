@@ -87,7 +87,7 @@ export function mergeRetryResult(existing: InboxItem, updated: InboxItem): Inbox
 export default function App() {
   const { t } = useI18n();
   const [activeView, setActiveView] = useState<ViewId>("inbox");
-  const { items, setItems } = useInboxData();
+  const { items, setItems, error: loadError } = useInboxData();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -279,6 +279,7 @@ export default function App() {
   const activeViewLabel = t(viewLabelKeys[activeView]);
   const activeViewSubtitle = t(viewSubtitleKeys[activeView]);
   const selectedItem = items.find((item) => item.id === selectedItemId) ?? null;
+  const visibleError = error ?? loadError;
   const itemActionProps = {
     onToggleTodo: handleToggleTodo,
     onOpenItem: setSelectedItemId,
@@ -299,9 +300,9 @@ export default function App() {
             {t("command.open")}
           </button>
         </header>
-        {error && (
+        {visibleError && (
           <Alert className="error-banner" variant="error">
-            {error}
+            {visibleError}
           </Alert>
         )}
         {activeView === "inbox" && (

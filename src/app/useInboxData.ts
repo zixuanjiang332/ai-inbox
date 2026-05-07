@@ -12,24 +12,49 @@ export function upsertInboxItems(current: InboxItem[], incoming: InboxItem[]): I
 export interface InboxDataState {
   items: InboxItem[];
   setItems: Dispatch<SetStateAction<InboxItem[]>>;
+  loading: boolean;
+  error: string | null;
   loadItems: () => Promise<InboxItem[]>;
   upsertItems: (items: InboxItem[]) => void;
   removeItem: (itemId: string) => void;
 }
 
-export function useInboxData(initialItems: InboxItem[] = fixtureItems): InboxDataState {
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function isBrowserPreviewInvokeError(error: unknown): boolean {
+  const message = errorMessage(error);
+  return (
+    message.includes("reading 'invoke'") ||
+    message.includes("__TAURI__") ||
+    message.includes("Tauri invoke is unavailable")
+  );
+}
+
+export function useInboxData(initialItems: InboxItem[] = []): InboxDataState {
   const [items, setItems] = useState<InboxItem[]>(initialItems);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const loadItems = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
       const loadedItems = await listHydratedItems();
       setItems(loadedItems);
       return loadedItems;
-    } catch {
-      setItems(initialItems);
-      return initialItems;
+    } catch (loadError) {
+      if (isBrowserPreviewInvokeError(loadError)) {
+        setItems(fixtureItems);
+        return fixtureItems;
+      }
+      setError(errorMessage(loadError));
+      return [];
+    } finally {
+      setLoading(false);
     }
-  }, [initialItems]);
+  }, []);
 
   useEffect(() => {
     void loadItems();
@@ -43,5 +68,5 @@ export function useInboxData(initialItems: InboxItem[] = fixtureItems): InboxDat
     setItems((current) => current.filter((item) => item.id !== itemId));
   }, []);
 
-  return { items, setItems, loadItems, upsertItems, removeItem };
+  return { items, setItems, loading, error, loadItems, upsertItems, removeItem };
 }

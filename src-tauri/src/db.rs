@@ -3,7 +3,7 @@ use crate::models::{
     AppSettings, CreateTextItem, DueReminder, ImportMetadata, InboxItem, ProviderMode,
     ReminderRecord, SourceType, TodoRecord,
 };
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection};
 use std::path::Path;
 use uuid::Uuid;
@@ -1008,6 +1008,8 @@ fn get_reminder(conn: &Connection, reminder_id: &str) -> AppResult<ReminderRecor
 }
 
 pub fn list_due_reminders(conn: &Connection, now: &str) -> AppResult<Vec<DueReminder>> {
+    let parsed_now = DateTime::parse_from_rfc3339(now)
+        .map_err(|_| AppError::InvalidRequest("Invalid reminder time.".to_string()))?;
     let mut stmt = conn.prepare(
         r#"
         SELECT r.id, r.item_id, r.text, r.remind_at, r.status,
@@ -1019,13 +1021,11 @@ pub fn list_due_reminders(conn: &Connection, now: &str) -> AppResult<Vec<DueRemi
         JOIN inbox_items i ON i.id = r.item_id
         WHERE r.status = 'scheduled'
           AND r.remind_at IS NOT NULL
-          AND r.remind_at <= ?1
           AND i.archived_at IS NULL
           AND i.deleted_at IS NULL
-        ORDER BY r.remind_at ASC
         "#,
     )?;
-    let rows = stmt.query_map(params![now], |row| {
+    let rows = stmt.query_map([], |row| {
         let source_text: String = row.get(6)?;
         Ok(DueReminder {
             reminder: ReminderRecord {
@@ -1057,7 +1057,29 @@ pub fn list_due_reminders(conn: &Connection, now: &str) -> AppResult<Vec<DueRemi
             },
         })
     })?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
+    let reminders = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(AppError::from)?;
+    let mut due_reminders = reminders
+        .into_iter()
+        .filter_map(|due| {
+            let remind_at = due.reminder.remind_at.as_deref()?;
+            let parsed_remind_at = DateTime::parse_from_rfc3339(remind_at).ok()?;
+            (parsed_remind_at <= parsed_now).then_some((parsed_remind_at, due))
+        })
+        .collect::<Vec<_>>();
+
+    due_reminders.sort_by(|(left_time, left), (right_time, right)| {
+        left_time
+            .cmp(right_time)
+            .then_with(|| left.reminder.id.cmp(&right.reminder.id))
+            .then_with(|| left.item.title.cmp(&right.item.title))
+    });
+
+    Ok(due_reminders
+        .into_iter()
+        .map(|(_, due_reminder)| due_reminder)
+        .collect())
 }
 
 pub fn get_app_settings(conn: &Connection) -> AppResult<AppSettings> {
@@ -1300,9 +1322,7 @@ mod tests {
         let mut stmt = conn
             .prepare(&format!("PRAGMA table_info({table_name})"))
             .unwrap();
-        let columns = stmt
-            .query_map([], |row| row.get::<_, String>(1))
-            .unwrap();
+        let columns = stmt.query_map([], |row| row.get::<_, String>(1)).unwrap();
         columns.map(|column| column.unwrap()).collect()
     }
 
@@ -1878,6 +1898,51 @@ mod tests {
         assert!(list_due_reminders(&conn, "2026-05-07T10:00:00Z")
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn due_reminders_include_offset_times_before_now() {
+        let conn = setup_test_db();
+        let item = insert_text_item(&conn, sample_create_text_item("Reminder source")).unwrap();
+        let reminder = create_reminder(
+            &conn,
+            &item.id,
+            "Send report".to_string(),
+            "2026-05-07T17:30:00+08:00".to_string(),
+        )
+        .unwrap();
+
+        let due_items = list_due_reminders(&conn, "2026-05-07T09:31:00Z").unwrap();
+
+        assert_eq!(due_items.len(), 1);
+        assert_eq!(due_items[0].reminder.id, reminder.id);
+    }
+
+    #[test]
+    fn due_reminders_exclude_offset_times_after_now() {
+        let conn = setup_test_db();
+        let item = insert_text_item(&conn, sample_create_text_item("Reminder source")).unwrap();
+        create_reminder(
+            &conn,
+            &item.id,
+            "Send report".to_string(),
+            "2026-05-07T17:30:00+08:00".to_string(),
+        )
+        .unwrap();
+
+        let due_items = list_due_reminders(&conn, "2026-05-07T09:29:00Z").unwrap();
+
+        assert!(due_items.is_empty());
+    }
+
+    #[test]
+    fn due_reminders_reject_invalid_now() {
+        let conn = setup_test_db();
+        let error = list_due_reminders(&conn, "not-a-time").unwrap_err();
+
+        assert!(
+            matches!(error, AppError::InvalidRequest(message) if message == "Invalid reminder time.")
+        );
     }
 
     #[test]
