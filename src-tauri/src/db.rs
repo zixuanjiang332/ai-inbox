@@ -5,7 +5,7 @@ use crate::models::{
     WatchedFolder,
 };
 use chrono::{DateTime, Utc};
-use rusqlite::{params, Connection};
+use rusqlite::{params, types::Type, Connection};
 use std::path::Path;
 use uuid::Uuid;
 
@@ -545,6 +545,17 @@ pub fn save_assistant_action(
     conn: &Connection,
     action: &SavedAssistantAction,
 ) -> AppResult<SavedAssistantAction> {
+    let action = validate_saved_assistant_action(action)?;
+    if is_builtin_assistant_action_id(&action.id) {
+        return Err(AppError::InvalidRequest(
+            "Built-in assistant actions cannot be overwritten.".to_string(),
+        ));
+    }
+    upsert_assistant_action(conn, &action)?;
+    get_saved_assistant_action(conn, &action.id)
+}
+
+fn upsert_assistant_action(conn: &Connection, action: &SavedAssistantAction) -> AppResult<()> {
     conn.execute(
         r#"
         INSERT INTO assistant_actions (
@@ -572,10 +583,15 @@ pub fn save_assistant_action(
             action.updated_at.as_str()
         ],
     )?;
-    get_saved_assistant_action(conn, &action.id)
+    Ok(())
 }
 
 pub fn delete_assistant_action(conn: &Connection, action_id: &str) -> AppResult<()> {
+    if is_builtin_assistant_action_id(action_id.trim()) {
+        return Err(AppError::InvalidRequest(
+            "Built-in assistant actions cannot be deleted.".to_string(),
+        ));
+    }
     let deleted = conn.execute(
         "DELETE FROM assistant_actions WHERE id = ?1",
         params![action_id],
@@ -592,7 +608,12 @@ pub fn list_assistant_action_history(
     conn: &Connection,
     limit: i64,
 ) -> AppResult<Vec<AssistantActionHistoryEntry>> {
-    let limit = if limit <= 0 { 20 } else { limit };
+    const MAX_HISTORY_LIMIT: i64 = 100;
+    let limit = if limit <= 0 {
+        20
+    } else {
+        limit.min(MAX_HISTORY_LIMIT)
+    };
     let mut stmt = conn.prepare(
         r#"
         SELECT id, action_kind, scope, input_preview, result_preview, item_ids_json,
@@ -639,27 +660,49 @@ pub fn record_assistant_action_history(
 pub fn seed_builtin_assistant_actions(conn: &Connection) -> AppResult<()> {
     let now = Utc::now().to_rfc3339();
     for action in builtin_assistant_actions(&now) {
-        conn.execute(
-            r#"
-            INSERT OR IGNORE INTO assistant_actions (
-                id, title, description, action_kind, prompt_template, default_scope,
-                requires_provider, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-            "#,
-            params![
-                action.id.as_str(),
-                action.title.as_str(),
-                action.description.as_str(),
-                action.action_kind.as_str(),
-                action.prompt_template.as_str(),
-                action.default_scope.as_str(),
-                if action.requires_provider { 1 } else { 0 },
-                action.created_at.as_str(),
-                action.updated_at.as_str()
-            ],
-        )?;
+        let action = validate_saved_assistant_action(&action)?;
+        upsert_assistant_action(conn, &action)?;
     }
     Ok(())
+}
+
+fn validate_saved_assistant_action(
+    action: &SavedAssistantAction,
+) -> AppResult<SavedAssistantAction> {
+    let id = required_assistant_action_field(&action.id, "id")?;
+    let title = required_assistant_action_field(&action.title, "title")?;
+    let action_kind = required_assistant_action_field(&action.action_kind, "kind")?;
+    let prompt_template =
+        required_assistant_action_field(&action.prompt_template, "prompt template")?;
+    let default_scope = required_assistant_action_field(&action.default_scope, "default scope")?;
+    let created_at = required_assistant_action_field(&action.created_at, "created at")?;
+    let updated_at = required_assistant_action_field(&action.updated_at, "updated at")?;
+
+    Ok(SavedAssistantAction {
+        id,
+        title,
+        description: action.description.trim().to_string(),
+        action_kind,
+        prompt_template,
+        default_scope,
+        requires_provider: action.requires_provider,
+        created_at,
+        updated_at,
+    })
+}
+
+fn required_assistant_action_field(value: &str, label: &str) -> AppResult<String> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(AppError::InvalidRequest(format!(
+            "Assistant action {label} is required."
+        )));
+    }
+    Ok(value.to_string())
+}
+
+fn is_builtin_assistant_action_id(action_id: &str) -> bool {
+    action_id.starts_with("builtin-")
 }
 
 fn get_saved_assistant_action(
@@ -1666,7 +1709,9 @@ fn row_to_assistant_action_history_entry(
     row: &rusqlite::Row<'_>,
 ) -> rusqlite::Result<AssistantActionHistoryEntry> {
     let item_ids_json: String = row.get(5)?;
-    let item_ids = serde_json::from_str(&item_ids_json).unwrap_or_default();
+    let item_ids = serde_json::from_str(&item_ids_json).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(5, Type::Text, Box::new(error))
+    })?;
     Ok(AssistantActionHistoryEntry {
         id: row.get(0)?,
         action_kind: row.get(1)?,
@@ -1730,6 +1775,20 @@ mod tests {
             status: status.to_string(),
             error_message: None,
             created_at: now_string(),
+        }
+    }
+
+    fn sample_assistant_action(id: &str) -> SavedAssistantAction {
+        SavedAssistantAction {
+            id: id.to_string(),
+            title: "Meeting notes".to_string(),
+            description: "Summarize meeting notes".to_string(),
+            action_kind: "summarize_text".to_string(),
+            prompt_template: "Summarize {{input}}".to_string(),
+            default_scope: "typed_input".to_string(),
+            requires_provider: false,
+            created_at: now_string(),
+            updated_at: now_string(),
         }
     }
 
@@ -1813,23 +1872,79 @@ mod tests {
     #[test]
     fn saved_assistant_actions_round_trip() {
         let conn = setup_test_db();
-        let action = SavedAssistantAction {
-            id: "action-1".to_string(),
-            title: "Meeting notes".to_string(),
-            description: "Summarize meeting notes".to_string(),
-            action_kind: "summarize_text".to_string(),
-            prompt_template: "Summarize {{input}}".to_string(),
-            default_scope: "typed_input".to_string(),
-            requires_provider: false,
-            created_at: now_string(),
-            updated_at: now_string(),
-        };
+        let action = sample_assistant_action("action-1");
 
         save_assistant_action(&conn, &action).unwrap();
         assert_eq!(
             list_saved_assistant_actions(&conn).unwrap()[0].title,
             "Meeting notes"
         );
+    }
+
+    #[test]
+    fn saved_assistant_actions_trim_valid_custom_values() {
+        let conn = setup_test_db();
+        let action = SavedAssistantAction {
+            id: "  action-1  ".to_string(),
+            title: "  Meeting notes  ".to_string(),
+            description: "  Summarize meeting notes  ".to_string(),
+            action_kind: "  summarize_text  ".to_string(),
+            prompt_template: "  Summarize {{input}}  ".to_string(),
+            default_scope: "  typed_input  ".to_string(),
+            requires_provider: false,
+            created_at: "  2026-05-07T10:00:00Z  ".to_string(),
+            updated_at: "  2026-05-07T10:00:00Z  ".to_string(),
+        };
+
+        let saved = save_assistant_action(&conn, &action).unwrap();
+
+        assert_eq!(saved.id, "action-1");
+        assert_eq!(saved.title, "Meeting notes");
+        assert_eq!(saved.description, "Summarize meeting notes");
+        assert_eq!(saved.action_kind, "summarize_text");
+        assert_eq!(saved.prompt_template, "Summarize {{input}}");
+        assert_eq!(saved.default_scope, "typed_input");
+        assert_eq!(saved.created_at, "2026-05-07T10:00:00Z");
+        assert_eq!(saved.updated_at, "2026-05-07T10:00:00Z");
+    }
+
+    #[test]
+    fn saved_assistant_actions_reject_blank_required_values() {
+        let conn = setup_test_db();
+        let mut action = sample_assistant_action("action-1");
+
+        action.title = "   ".to_string();
+        assert!(matches!(
+            save_assistant_action(&conn, &action),
+            Err(AppError::InvalidRequest(message)) if message == "Assistant action title is required."
+        ));
+
+        action = sample_assistant_action("action-2");
+        action.action_kind = "   ".to_string();
+        assert!(matches!(
+            save_assistant_action(&conn, &action),
+            Err(AppError::InvalidRequest(message)) if message == "Assistant action kind is required."
+        ));
+
+        action = sample_assistant_action("action-3");
+        action.prompt_template = "   ".to_string();
+        assert!(matches!(
+            save_assistant_action(&conn, &action),
+            Err(AppError::InvalidRequest(message)) if message == "Assistant action prompt template is required."
+        ));
+    }
+
+    #[test]
+    fn saved_assistant_actions_reject_builtin_ids_from_public_save() {
+        let conn = setup_test_db();
+
+        for id in ["builtin-reply-draft", "builtin-custom"] {
+            let action = sample_assistant_action(id);
+            assert!(matches!(
+                save_assistant_action(&conn, &action),
+                Err(AppError::InvalidRequest(message)) if message == "Built-in assistant actions cannot be overwritten."
+            ));
+        }
     }
 
     #[test]
@@ -1842,7 +1957,55 @@ mod tests {
     }
 
     #[test]
-    fn builtin_assistant_actions_seed_idempotently_and_can_be_deleted() {
+    fn assistant_action_history_limit_is_clamped_to_max() {
+        let conn = setup_test_db();
+
+        for index in 0..125 {
+            let mut entry = sample_history_entry("success");
+            entry.id = format!("history-{index:03}");
+            entry.created_at = format!("2026-05-07T10:{index:02}:00Z");
+            record_assistant_action_history(&conn, &entry).unwrap();
+        }
+
+        let history = list_assistant_action_history(&conn, 500).unwrap();
+
+        assert_eq!(history.len(), 100);
+    }
+
+    #[test]
+    fn assistant_action_history_rejects_malformed_item_ids_json() {
+        let conn = setup_test_db();
+        conn.execute(
+            r#"
+            INSERT INTO assistant_action_history (
+                id, action_kind, scope, input_preview, result_preview, item_ids_json,
+                status, error_message, created_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "#,
+            params![
+                "history-bad-json",
+                "summarize_text",
+                "selected_items",
+                "input",
+                "result",
+                "{not json",
+                "success",
+                Option::<String>::None,
+                now_string()
+            ],
+        )
+        .unwrap();
+
+        assert!(matches!(
+            list_assistant_action_history(&conn, 20),
+            Err(AppError::Database(
+                rusqlite::Error::FromSqlConversionFailure(_, _, _)
+            ))
+        ));
+    }
+
+    #[test]
+    fn builtin_assistant_actions_seed_idempotently_and_cannot_be_deleted() {
         let conn = setup_test_db();
 
         seed_builtin_assistant_actions(&conn).unwrap();
@@ -1851,9 +2014,17 @@ mod tests {
 
         assert_eq!(actions.len(), 6);
         assert!(actions.iter().any(|action| action.title == "Reply draft"));
-        delete_assistant_action(&conn, "builtin-reply-draft").unwrap();
+
+        assert!(matches!(
+            delete_assistant_action(&conn, "builtin-reply-draft"),
+            Err(AppError::InvalidRequest(message)) if message == "Built-in assistant actions cannot be deleted."
+        ));
+        seed_builtin_assistant_actions(&conn).unwrap();
         let actions = list_saved_assistant_actions(&conn).unwrap();
-        assert_eq!(actions.len(), 5);
+        assert_eq!(actions.len(), 6);
+        assert!(actions
+            .iter()
+            .any(|action| action.id == "builtin-reply-draft"));
     }
 
     #[test]
