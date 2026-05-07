@@ -60,7 +60,38 @@ const browserPreviewSettings: AppSettings = {
 
 function isBrowserPreviewInvokeError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return message.includes("reading 'invoke'");
+  return (
+    message.includes("reading 'invoke'") ||
+    message.includes("__TAURI__") ||
+    message.includes("Tauri invoke is unavailable")
+  );
+}
+
+function previewUnavailable(message: string): Error {
+  return new Error(message);
+}
+
+function previewAssistantResult(input: RunAssistantActionV2Input): AssistantActionResult {
+  const text = input.scope.text ?? input.scope.query ?? "";
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  const body =
+    input.actionKind === "clean_text"
+      ? cleaned
+      : input.actionKind === "search"
+        ? `Preview search for: ${cleaned}`
+        : input.actionKind === "summarize_today"
+          ? cleaned || "Preview today summary is available in the desktop app."
+          : cleaned
+            ? cleaned.slice(0, 240)
+            : "Preview command is available in the desktop app.";
+
+  return {
+    title: "Preview command",
+    body,
+    itemIds: input.scope.itemIds,
+    proposals: [],
+    providerUsed: false,
+  };
 }
 
 function fromBackendItem(item: BackendInboxItem): InboxItem {
@@ -355,18 +386,39 @@ export async function ingestFolderOnce(path: string): Promise<FolderIngestResult
 }
 
 export async function listImportMetadata(itemId: string): Promise<ImportMetadata[]> {
-  const metadata = await invoke<BackendImportMetadata[]>("list_import_metadata", { itemId });
-  return metadata.map(fromBackendImportMetadata);
+  try {
+    const metadata = await invoke<BackendImportMetadata[]>("list_import_metadata", { itemId });
+    return metadata.map(fromBackendImportMetadata);
+  } catch (error) {
+    if (isBrowserPreviewInvokeError(error)) {
+      return [];
+    }
+    throw error;
+  }
 }
 
 export async function listWatchedFolders(): Promise<WatchedFolder[]> {
-  const folders = await invoke<BackendWatchedFolder[]>("list_watched_folders");
-  return folders.map(fromBackendWatchedFolder);
+  try {
+    const folders = await invoke<BackendWatchedFolder[]>("list_watched_folders");
+    return folders.map(fromBackendWatchedFolder);
+  } catch (error) {
+    if (isBrowserPreviewInvokeError(error)) {
+      return [];
+    }
+    throw error;
+  }
 }
 
 export async function listSavedAssistantActions(): Promise<SavedAssistantAction[]> {
-  const actions = await invoke<BackendSavedAssistantAction[]>("list_saved_assistant_actions");
-  return actions.map(fromBackendSavedAssistantAction);
+  try {
+    const actions = await invoke<BackendSavedAssistantAction[]>("list_saved_assistant_actions");
+    return actions.map(fromBackendSavedAssistantAction);
+  } catch (error) {
+    if (isBrowserPreviewInvokeError(error)) {
+      return [];
+    }
+    throw error;
+  }
 }
 
 export async function saveAssistantAction(
@@ -385,16 +437,30 @@ export async function deleteAssistantAction(actionId: string): Promise<void> {
 export async function listAssistantActionHistory(
   limit: number,
 ): Promise<AssistantActionHistoryEntry[]> {
-  const history = await invoke<BackendAssistantActionHistoryEntry[]>(
-    "list_assistant_action_history",
-    { limit },
-  );
-  return history.map(fromBackendAssistantActionHistory);
+  try {
+    const history = await invoke<BackendAssistantActionHistoryEntry[]>(
+      "list_assistant_action_history",
+      { limit },
+    );
+    return history.map(fromBackendAssistantActionHistory);
+  } catch (error) {
+    if (isBrowserPreviewInvokeError(error)) {
+      return [];
+    }
+    throw error;
+  }
 }
 
 export async function addWatchedFolder(path: string): Promise<WatchedFolder> {
-  const folder = await invoke<BackendWatchedFolder>("add_watched_folder", { path });
-  return fromBackendWatchedFolder(folder);
+  try {
+    const folder = await invoke<BackendWatchedFolder>("add_watched_folder", { path });
+    return fromBackendWatchedFolder(folder);
+  } catch (error) {
+    if (isBrowserPreviewInvokeError(error)) {
+      throw previewUnavailable("Watched folders are available in the desktop app.");
+    }
+    throw error;
+  }
 }
 
 export async function updateWatchedFolder(
@@ -417,8 +483,15 @@ export async function scanWatchedFolder(folderId: string): Promise<WatchedFolder
 }
 
 export async function scanAllWatchedFolders(): Promise<WatchedFolderScanResult[]> {
-  const results = await invoke<BackendWatchedFolderScanResult[]>("scan_all_watched_folders");
-  return results.map(fromBackendWatchedFolderScanResult);
+  try {
+    const results = await invoke<BackendWatchedFolderScanResult[]>("scan_all_watched_folders");
+    return results.map(fromBackendWatchedFolderScanResult);
+  } catch (error) {
+    if (isBrowserPreviewInvokeError(error)) {
+      return [];
+    }
+    throw error;
+  }
 }
 
 export async function previewNotification(title: string, body: string): Promise<void> {
@@ -559,27 +632,58 @@ export async function saveSettings(settings: AppSettings): Promise<AppSettings> 
 }
 
 export async function testProvider(input: ProviderTestRequest): Promise<ProviderTestResult> {
-  return invoke<BackendProviderTestResult>("test_provider", {
-    input: toBackendProviderTest(input),
-  });
+  try {
+    return await invoke<BackendProviderTestResult>("test_provider", {
+      input: toBackendProviderTest(input),
+    });
+  } catch (error) {
+    if (isBrowserPreviewInvokeError(error)) {
+      return {
+        status: "validated",
+        mode: "basic",
+        model: "local rules",
+        message: "Browser preview is using local basic mode.",
+      };
+    }
+    throw error;
+  }
 }
 
 export async function runAssistantAction(
   input: AssistantActionRequest,
 ): Promise<AssistantActionResponse> {
-  const response = await invoke<BackendAssistantActionResponse>("run_assistant_action", {
-    input: toBackendAssistantAction(input),
-  });
-  return fromBackendAssistantAction(response);
+  try {
+    const response = await invoke<BackendAssistantActionResponse>("run_assistant_action", {
+      input: toBackendAssistantAction(input),
+    });
+    return fromBackendAssistantAction(response);
+  } catch (error) {
+    if (isBrowserPreviewInvokeError(error)) {
+      const body = (input.text ?? input.query ?? "").replace(/\s+/g, " ").trim();
+      return {
+        title: "Preview command",
+        body: body || "Preview command is available in the desktop app.",
+        itemIds: input.itemId ? [input.itemId] : [],
+      };
+    }
+    throw error;
+  }
 }
 
 export async function runAssistantActionV2(
   input: RunAssistantActionV2Input,
 ): Promise<AssistantActionResult> {
-  const response = await invoke<BackendAssistantActionResult>("run_assistant_action_v2", {
-    input: toBackendAssistantActionV2(input),
-  });
-  return fromBackendAssistantActionResult(response);
+  try {
+    const response = await invoke<BackendAssistantActionResult>("run_assistant_action_v2", {
+      input: toBackendAssistantActionV2(input),
+    });
+    return fromBackendAssistantActionResult(response);
+  } catch (error) {
+    if (isBrowserPreviewInvokeError(error)) {
+      return previewAssistantResult(input);
+    }
+    throw error;
+  }
 }
 
 export async function applyAssistantProposal(

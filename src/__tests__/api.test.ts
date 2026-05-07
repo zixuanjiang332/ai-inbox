@@ -301,6 +301,15 @@ describe("saved assistant actions", () => {
     ]);
     expect(invoke).toHaveBeenCalledWith("list_assistant_action_history", { limit: 20 });
   });
+
+  it("uses empty assistant resources during browser preview without Tauri IPC", async () => {
+    vi.mocked(invoke).mockRejectedValue(
+      new TypeError("Cannot read properties of undefined (reading 'invoke')"),
+    );
+
+    await expect(listSavedAssistantActions()).resolves.toEqual([]);
+    await expect(listAssistantActionHistory(8)).resolves.toEqual([]);
+  });
 });
 
 describe("listImportMetadata", () => {
@@ -325,6 +334,14 @@ describe("listImportMetadata", () => {
       expect.objectContaining({ itemId: "item-1", fileName: "report.txt" }),
     ]);
     expect(invoke).toHaveBeenCalledWith("list_import_metadata", { itemId: "item-1" });
+  });
+
+  it("uses empty import metadata during browser preview without Tauri IPC", async () => {
+    vi.mocked(invoke).mockRejectedValue(
+      new TypeError("Cannot read properties of undefined (reading 'invoke')"),
+    );
+
+    await expect(listImportMetadata("item-1")).resolves.toEqual([]);
   });
 });
 
@@ -618,6 +635,23 @@ describe("hydrated items", () => {
         payload_json: "{\"text\":\"hello world\"}",
         confirmed: true,
       },
+    });
+  });
+
+  it("runs local preview assistant actions when Tauri IPC is unavailable", async () => {
+    vi.mocked(invoke).mockRejectedValue(
+      new TypeError("Cannot read properties of undefined (reading 'invoke')"),
+    );
+
+    await expect(
+      runAssistantActionV2({
+        actionKind: "clean_text",
+        scope: { kind: "typed_input", text: "hello\r\nworld", itemIds: [] },
+      }),
+    ).resolves.toMatchObject({
+      title: "Preview command",
+      body: "hello world",
+      providerUsed: false,
     });
   });
 
