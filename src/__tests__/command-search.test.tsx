@@ -25,6 +25,20 @@ describe("search filters and command center", () => {
     expect(screen.getByText("No matches")).toBeInTheDocument();
   });
 
+  it("filters search results by processing status, source, and reminder presence", async () => {
+    renderWithI18n(<SearchView items={fixtureItems} />);
+
+    await userEvent.selectOptions(screen.getByLabelText("Status"), "processed");
+    await userEvent.selectOptions(screen.getByLabelText("Source"), "clipboard");
+    await userEvent.selectOptions(screen.getByLabelText("Reminders"), "with_reminders");
+
+    expect(screen.getByText("客户反馈：登录验证码收不到")).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText("Source"), "file");
+
+    expect(screen.getByText("No matches")).toBeInTheDocument();
+  });
+
   it("runs a local assistant command and displays the result", async () => {
     vi.mocked(runAssistantAction).mockResolvedValue({
       title: "Clean text",

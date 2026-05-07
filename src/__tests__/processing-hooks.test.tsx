@@ -116,4 +116,16 @@ describe("useReminderLoop", () => {
     );
     expect(markReminderSent).toHaveBeenCalledWith("reminder-1");
   });
+
+  it("does not surface Tauri invoke availability errors during browser preview", async () => {
+    const setError = vi.fn();
+    vi.mocked(listDueReminders).mockRejectedValue(
+      new TypeError("Cannot read properties of undefined (reading 'invoke')"),
+    );
+
+    renderHook(() => useReminderLoop({ enabled: true, setError, intervalMs: 1000 }));
+
+    await waitFor(() => expect(listDueReminders).toHaveBeenCalled());
+    expect(setError).not.toHaveBeenCalled();
+  });
 });

@@ -11,6 +11,10 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function isBrowserPreviewInvokeError(error: unknown): boolean {
+  return errorMessage(error).includes("reading 'invoke'");
+}
+
 export function useReminderLoop({
   enabled,
   setError,
@@ -36,7 +40,7 @@ export function useReminderLoop({
           await markReminderSent(due.reminder.id);
         }
       } catch (error) {
-        if (!cancelled) {
+        if (!cancelled && !isBrowserPreviewInvokeError(error)) {
           setError(errorMessage(error));
         }
       }

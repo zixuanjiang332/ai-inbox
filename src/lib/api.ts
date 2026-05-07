@@ -28,6 +28,19 @@ interface BackendCreateTextItemRequest {
   source_label: string | null;
 }
 
+const browserPreviewSettings: AppSettings = {
+  providerMode: "basic",
+  baseUrl: null,
+  model: null,
+  localOnly: true,
+  sendForEnrichment: false,
+};
+
+function isBrowserPreviewInvokeError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("reading 'invoke'");
+}
+
 function fromBackendItem(item: BackendInboxItem): InboxItem {
   return {
     id: item.id,
@@ -263,11 +276,18 @@ export async function snoozeReminder(reminderId: string, remindAt: string): Prom
 }
 
 export async function listDueReminders(now: string): Promise<DueReminder[]> {
-  const reminders = await invoke<BackendDueReminder[]>("list_due_reminders", { now });
-  return reminders.map((due) => ({
-    reminder: fromBackendReminder(due.reminder),
-    item: fromBackendItem(due.item),
-  }));
+  try {
+    const reminders = await invoke<BackendDueReminder[]>("list_due_reminders", { now });
+    return reminders.map((due) => ({
+      reminder: fromBackendReminder(due.reminder),
+      item: fromBackendItem(due.item),
+    }));
+  } catch (error) {
+    if (isBrowserPreviewInvokeError(error)) {
+      return [];
+    }
+    throw error;
+  }
 }
 
 export async function markReminderSent(reminderId: string): Promise<Reminder> {
@@ -278,15 +298,29 @@ export async function markReminderSent(reminderId: string): Promise<Reminder> {
 }
 
 export async function getSettings(): Promise<AppSettings> {
-  const settings = await invoke<BackendAppSettings>("get_settings");
-  return fromBackendSettings(settings);
+  try {
+    const settings = await invoke<BackendAppSettings>("get_settings");
+    return fromBackendSettings(settings);
+  } catch (error) {
+    if (isBrowserPreviewInvokeError(error)) {
+      return browserPreviewSettings;
+    }
+    throw error;
+  }
 }
 
 export async function saveSettings(settings: AppSettings): Promise<AppSettings> {
-  const saved = await invoke<BackendAppSettings>("save_settings", {
-    settings: toBackendSettings(settings),
-  });
-  return fromBackendSettings(saved);
+  try {
+    const saved = await invoke<BackendAppSettings>("save_settings", {
+      settings: toBackendSettings(settings),
+    });
+    return fromBackendSettings(saved);
+  } catch (error) {
+    if (isBrowserPreviewInvokeError(error)) {
+      return settings;
+    }
+    throw error;
+  }
 }
 
 export async function runAssistantAction(

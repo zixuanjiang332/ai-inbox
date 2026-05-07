@@ -10,6 +10,7 @@ import Sidebar from "./components/Sidebar";
 import TodayView from "./components/TodayView";
 import ItemDetailPanel from "./components/ItemDetailPanel";
 import CommandCenter from "./components/CommandCenter";
+import ToastHost from "./components/ToastHost";
 import { Alert } from "./components/ui";
 import type { MessageKey } from "./i18n/messages";
 import { useI18n } from "./i18n/useI18n";
@@ -91,6 +92,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [queuedProcessingIds, setQueuedProcessingIds] = useState<Set<string>>(() => new Set());
   const { processItems, retryFailed } = useProcessingQueue({ setItems, setError });
   useReminderLoop({ enabled: true, setError });
@@ -138,6 +140,7 @@ export default function App() {
         sourceLabel: source.sourceLabel,
       });
       setItems((current) => [item, ...current]);
+      setNotice(t("toast.captureSaved"));
       return true;
     } catch (captureError) {
       setError(errorMessage(captureError));
@@ -177,6 +180,11 @@ export default function App() {
       );
       if (importedItems.length > 0) {
         setItems((current) => [...importedItems, ...current]);
+        setNotice(
+          importedItems.length === 1
+            ? t("toast.importedOne")
+            : t("toast.imported", { count: importedItems.length }),
+        );
       }
       const failedCount = results.length - importedItems.length;
       if (failedCount > 0) {
@@ -245,6 +253,7 @@ export default function App() {
     try {
       await archiveItem(itemId);
       setItems((current) => current.filter((item) => item.id !== itemId));
+      setNotice(t("toast.archived"));
       if (selectedItemId === itemId) {
         setSelectedItemId(null);
       }
@@ -258,6 +267,7 @@ export default function App() {
     try {
       await deleteItem(itemId);
       setItems((current) => current.filter((item) => item.id !== itemId));
+      setNotice(t("toast.deleted"));
       if (selectedItemId === itemId) {
         setSelectedItemId(null);
       }
@@ -343,6 +353,7 @@ export default function App() {
           items={items}
           onClose={() => setCommandOpen(false)}
         />
+        <ToastHost message={notice} />
       </section>
     </main>
   );

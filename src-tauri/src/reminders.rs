@@ -1,5 +1,6 @@
 use chrono::{DateTime, Duration, Utc};
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn reminder_after_minutes(now: DateTime<Utc>, minutes: i64) -> DateTime<Utc> {
     now + Duration::minutes(minutes)
 }

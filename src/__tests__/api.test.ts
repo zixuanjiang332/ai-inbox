@@ -357,4 +357,28 @@ describe("hydrated items", () => {
       input: { action: "clean_text", text: "hello\r\nworld" },
     });
   });
+
+  it("returns browser-preview fallbacks for passive settings and reminder reads", async () => {
+    vi.mocked(invoke).mockRejectedValue(
+      new TypeError("Cannot read properties of undefined (reading 'invoke')"),
+    );
+
+    await expect(listDueReminders("2026-05-07T10:00:00Z")).resolves.toEqual([]);
+    await expect(getSettings()).resolves.toMatchObject({
+      providerMode: "basic",
+      localOnly: true,
+    });
+    await expect(
+      saveSettings({
+        providerMode: "ollama",
+        baseUrl: "http://localhost:11434/v1",
+        model: "llama3.1",
+        localOnly: false,
+        sendForEnrichment: true,
+      }),
+    ).resolves.toMatchObject({
+      providerMode: "ollama",
+      baseUrl: "http://localhost:11434/v1",
+    });
+  });
 });

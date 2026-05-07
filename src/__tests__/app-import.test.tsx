@@ -16,6 +16,7 @@ vi.mock("../lib/api", () => ({
   createTextItem: vi.fn(),
   archiveItem: vi.fn(),
   deleteItem: vi.fn(),
+  getSettings: vi.fn(),
   ingestFolderOnce: vi.fn(),
   listHydratedItems: vi.fn(),
   listDueReminders: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock("../lib/api", () => ({
   processHydratedItem: vi.fn(),
   retryFailedItems: vi.fn(),
   runAssistantAction: vi.fn(),
+  saveSettings: vi.fn(),
   updateItem: vi.fn(),
   updateTodo: vi.fn(),
   validateWatchFolder: vi.fn(),
@@ -123,5 +125,8 @@ describe("App file import", () => {
       sourceType: "clipboard",
       sourceLabel: "Clipboard",
     });
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Saved to inbox and queued for processing.",
+    );
   });
 });
