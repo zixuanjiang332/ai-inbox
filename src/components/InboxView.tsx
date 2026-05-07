@@ -1,6 +1,8 @@
 import type { CreateTextItemRequest, InboxItem, ReminderPreset } from "../lib/types";
+import { useI18n } from "../i18n/useI18n";
 import CapturePanel from "./CapturePanel";
 import ItemCard from "./ItemCard";
+import { HelpCard } from "./ui";
 
 type CaptureTextSource = Omit<CreateTextItemRequest, "text">;
 
@@ -26,8 +28,20 @@ export default function InboxView({
   onCaptureError,
   onPreviewReminder,
 }: InboxViewProps) {
+  const { t } = useI18n();
+
   return (
     <div className="view-stack">
+      <HelpCard
+        id="inbox-capture"
+        title={t("help.inbox.title")}
+        body={t("help.inbox.body")}
+        actions={[
+          t("help.inbox.action1"),
+          t("help.inbox.action2"),
+          t("help.inbox.action3"),
+        ]}
+      />
       <CapturePanel
         busy={busy}
         onCaptureText={onCaptureText}

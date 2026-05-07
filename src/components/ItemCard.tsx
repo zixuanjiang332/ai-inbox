@@ -1,12 +1,24 @@
-import type { InboxItem, ReminderPreset } from "../lib/types";
+import type { InboxItem, ReminderPreset, SourceType } from "../lib/types";
 import { formatDueLabel } from "../lib/date";
+import type { MessageKey } from "../i18n/messages";
+import { useI18n } from "../i18n/useI18n";
 import StatusPill from "./StatusPill";
+import { Badge, Button } from "./ui";
 
-const reminderPresets: Array<{ label: string; preset: ReminderPreset }> = [
-  { label: "Remind in 30 minutes", preset: "thirty-minutes" },
-  { label: "Tonight", preset: "tonight" },
-  { label: "Tomorrow morning", preset: "tomorrow-morning" },
+const reminderPresets: Array<{ labelKey: MessageKey; preset: ReminderPreset }> = [
+  { labelKey: "item.reminder.thirtyMinutes", preset: "thirty-minutes" },
+  { labelKey: "item.reminder.tonight", preset: "tonight" },
+  { labelKey: "item.reminder.tomorrowMorning", preset: "tomorrow-morning" },
 ];
+
+const sourceLabelKeys: Partial<Record<SourceType, MessageKey>> = {
+  clipboard: "item.source.clipboard",
+  image: "item.source.image",
+  manual_text: "item.source.manual",
+  notification_text: "item.source.notification",
+  screenshot: "item.source.screenshot",
+  watched_folder: "item.source.watchedFolder",
+};
 
 type PreviewReminderHandler = (
   item: InboxItem,
@@ -42,21 +54,25 @@ export function invokePreviewReminder(
 }
 
 export default function ItemCard({ item, onPreviewReminder }: ItemCardProps) {
+  const { t } = useI18n();
+  const sourceLabelKey = sourceLabelKeys[item.sourceType];
+  const sourceLabel = sourceLabelKey ? t(sourceLabelKey) : item.sourceLabel;
+
   return (
     <article className="item-card">
       <div className="item-card-header">
         <div>
-          <h2>{item.title || "Untitled capture"}</h2>
-          <p>{item.sourceLabel}</p>
+          <h2>{item.title || t("item.untitled")}</h2>
+          <p>{sourceLabel}</p>
         </div>
         <StatusPill status={item.status} />
       </div>
       <p className="item-summary">{item.summary || item.extractedText || item.originalText}</p>
       <div className="tag-row">
         {item.tags.map((tag) => (
-          <span className="tag-chip" style={{ borderColor: tag.color }} key={tag.id}>
+          <Badge className="tag-chip" style={{ borderColor: tag.color }} key={tag.id}>
             {tag.name}
-          </span>
+          </Badge>
         ))}
       </div>
       {item.todos.length > 0 && (
@@ -65,22 +81,24 @@ export default function ItemCard({ item, onPreviewReminder }: ItemCardProps) {
             <label key={todo.id}>
               <input type="checkbox" checked={todo.completed} readOnly />
               <span>{todo.text}</span>
-              <small>{formatDueLabel(todo.dueAt)}</small>
+              <small>{todo.dueAt ? formatDueLabel(todo.dueAt) : t("item.noReminder")}</small>
             </label>
           ))}
         </div>
       )}
       {item.reminders.length > 0 && (
-        <div className="reminder-actions" aria-label="Reminder previews">
+        <div className="reminder-actions" aria-label={t("item.reminder.actionsLabel")}>
           {reminderPresets.map((action) => (
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               disabled={!onPreviewReminder}
               key={action.preset}
               onClick={() => invokePreviewReminder(onPreviewReminder, item, action.preset)}
             >
-              {action.label}
-            </button>
+              {t(action.labelKey)}
+            </Button>
           ))}
         </div>
       )}

@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
+import { useI18n } from "../i18n/useI18n";
 import type { InboxItem, ReminderPreset } from "../lib/types";
 import ItemCard from "./ItemCard";
+import { Card, EmptyState, HelpCard, Input } from "./ui";
 
 interface SearchViewProps {
   items: InboxItem[];
@@ -24,6 +26,7 @@ function searchableText(item: InboxItem): string {
 }
 
 export default function SearchView({ items, onPreviewReminder }: SearchViewProps) {
+  const { t } = useI18n();
   const [query, setQuery] = useState("");
   const filteredItems = useMemo(() => {
     const value = query.trim().toLowerCase();
@@ -36,17 +39,23 @@ export default function SearchView({ items, onPreviewReminder }: SearchViewProps
 
   return (
     <div className="view-stack">
-      <div className="search-panel">
-        <label htmlFor="search-inbox">Search inbox</label>
-        <input
+      <HelpCard
+        id="search-scope"
+        title={t("help.search.title")}
+        body={t("help.search.body")}
+        actions={[t("help.search.action1"), t("help.search.action2")]}
+      />
+      <Card className="search-panel">
+        <label htmlFor="search-inbox">{t("search.label")}</label>
+        <Input
           id="search-inbox"
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Title, summary, tags, todos"
+          placeholder={t("search.placeholder")}
         />
-        <span>{filteredItems.length} matches</span>
-      </div>
+        <span>{t("search.matches", { count: filteredItems.length })}</span>
+      </Card>
 
       {filteredItems.length > 0 ? (
         <div className="card-list">
@@ -55,10 +64,7 @@ export default function SearchView({ items, onPreviewReminder }: SearchViewProps
           ))}
         </div>
       ) : (
-        <div className="empty-state">
-          <h2>No matches</h2>
-          <p>Try another title, summary, source, tag, todo, or reminder.</p>
-        </div>
+        <EmptyState title={t("search.emptyTitle")} body={t("search.emptyBody")} />
       )}
     </div>
   );

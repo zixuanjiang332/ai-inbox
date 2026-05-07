@@ -5,6 +5,9 @@ import SearchView from "./components/SearchView";
 import SettingsView from "./components/SettingsView";
 import Sidebar from "./components/Sidebar";
 import TodayView from "./components/TodayView";
+import { Alert } from "./components/ui";
+import type { MessageKey } from "./i18n/messages";
+import { useI18n } from "./i18n/useI18n";
 import {
   createFileItem,
   createTextItem,
@@ -21,10 +24,24 @@ import type {
   ReminderPreset,
 } from "./lib/types";
 
-const reminderPresetLabels: Record<ReminderPreset, string> = {
-  "thirty-minutes": "Remind in 30 minutes",
-  tonight: "Tonight",
-  "tomorrow-morning": "Tomorrow morning",
+export type ViewId = "inbox" | "today" | "pending" | "search" | "settings";
+
+const viewOrder: ViewId[] = ["inbox", "today", "pending", "search", "settings"];
+
+const viewLabelKeys: Record<ViewId, MessageKey> = {
+  inbox: "app.view.inbox",
+  today: "app.view.today",
+  pending: "app.view.pending",
+  search: "app.view.search",
+  settings: "app.view.settings",
+};
+
+const viewSubtitleKeys: Record<ViewId, MessageKey> = {
+  inbox: "app.subtitle.inbox",
+  today: "app.subtitle.today",
+  pending: "app.subtitle.pending",
+  search: "app.subtitle.search",
+  settings: "app.subtitle.settings",
 };
 
 function errorMessage(error: unknown): string {
@@ -61,10 +78,21 @@ export function mergeRetryResult(existing: InboxItem, updated: InboxItem): Inbox
 }
 
 export default function App() {
-  const [activeView, setActiveView] = useState("Inbox");
+  const { t } = useI18n();
+  const [activeView, setActiveView] = useState<ViewId>("inbox");
   const [items, setItems] = useState<InboxItem[]>(fixtureItems);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  function reminderPresetLabel(preset: ReminderPreset) {
+    const labels: Record<ReminderPreset, MessageKey> = {
+      "thirty-minutes": "item.reminder.thirtyMinutes",
+      tonight: "item.reminder.tonight",
+      "tomorrow-morning": "item.reminder.tomorrowMorning",
+    };
+
+    return t(labels[preset]);
+  }
 
   useEffect(() => {
     listHydratedItems()
@@ -117,7 +145,7 @@ export default function App() {
     setError(null);
     try {
       await previewNotification(
-        `AI Inbox: ${reminderPresetLabels[preset]}`,
+        `AI Inbox: ${reminderPresetLabel(preset)}`,
         conciseNotificationBody(item),
       );
     } catch (notificationError) {
@@ -138,7 +166,11 @@ export default function App() {
       }
       const failedCount = results.length - importedItems.length;
       if (failedCount > 0) {
-        setError(`${failedCount} ${failedCount === 1 ? "file" : "files"} failed to import.`);
+        setError(
+          failedCount === 1
+            ? t("capture.errorImportFailedOne")
+            : t("capture.errorImportFailed", { count: failedCount }),
+        );
       }
     } finally {
       setBusy(false);
@@ -157,30 +189,25 @@ export default function App() {
     return result;
   }
 
-  const subtitles: Record<string, string> = {
-    Inbox: "Capture screenshots, clipboard text, files, and reminders.",
-    Today: "Open todos, scheduled reminders, and high-importance cards.",
-    Pending: "Items waiting for OCR, extraction, or AI processing.",
-    Search: "Search titles, summaries, tags, todos, reminders, and captured text.",
-    Settings: "AI provider, privacy, and local processing controls.",
-  };
+  const activeViewLabel = t(viewLabelKeys[activeView]);
+  const activeViewSubtitle = t(viewSubtitleKeys[activeView]);
 
   return (
     <main className="app-shell">
-      <Sidebar activeView={activeView} onChangeView={setActiveView} />
+      <Sidebar views={viewOrder} activeView={activeView} onChangeView={setActiveView} />
       <section className="main-panel">
         <header className="topbar">
           <div>
-            <h1>{activeView}</h1>
-            <p>{subtitles[activeView]}</p>
+            <h1>{activeViewLabel}</h1>
+            <p>{activeViewSubtitle}</p>
           </div>
         </header>
         {error && (
-          <div className="error-banner" role="alert">
+          <Alert className="error-banner" variant="error">
             {error}
-          </div>
+          </Alert>
         )}
-        {activeView === "Inbox" && (
+        {activeView === "inbox" && (
           <InboxView
             items={items}
             busy={busy}
@@ -191,20 +218,20 @@ export default function App() {
             onPreviewReminder={handlePreviewReminder}
           />
         )}
-        {activeView === "Today" && (
+        {activeView === "today" && (
           <TodayView items={items} onPreviewReminder={handlePreviewReminder} />
         )}
-        {activeView === "Pending" && (
+        {activeView === "pending" && (
           <PendingView
             items={items}
             onRetry={handleRetry}
             onPreviewReminder={handlePreviewReminder}
           />
         )}
-        {activeView === "Search" && (
+        {activeView === "search" && (
           <SearchView items={items} onPreviewReminder={handlePreviewReminder} />
         )}
-        {activeView === "Settings" && <SettingsView onScanWatchFolder={handleScanWatchFolder} />}
+        {activeView === "settings" && <SettingsView onScanWatchFolder={handleScanWatchFolder} />}
       </section>
     </main>
   );

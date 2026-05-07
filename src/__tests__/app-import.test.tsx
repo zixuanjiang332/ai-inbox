@@ -1,10 +1,11 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { open } from "@tauri-apps/plugin-dialog";
 import App from "../App";
 import type { InboxItem } from "../lib/types";
 import { createFileItem, createTextItem, ingestFolderOnce, listHydratedItems } from "../lib/api";
+import { renderWithI18n } from "../test/renderWithI18n";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn(),
@@ -51,7 +52,7 @@ describe("App file import", () => {
       .mockResolvedValueOnce(importedItem)
       .mockRejectedValueOnce(new Error("disk read failed"));
 
-    render(<App />);
+    renderWithI18n(<App />);
 
     await waitFor(() => expect(listHydratedItems).toHaveBeenCalled());
     await userEvent.click(screen.getByRole("button", { name: "Import files" }));
@@ -67,7 +68,7 @@ describe("App file import", () => {
       failedCount: 1,
     });
 
-    render(<App />);
+    renderWithI18n(<App />);
 
     await waitFor(() => expect(listHydratedItems).toHaveBeenCalled());
     await userEvent.click(screen.getByRole("button", { name: "Settings" }));
@@ -99,7 +100,7 @@ describe("App file import", () => {
       filePath: null,
     });
 
-    render(<App />);
+    renderWithI18n(<App />);
 
     await waitFor(() => expect(listHydratedItems).toHaveBeenCalled());
     await userEvent.click(screen.getByRole("button", { name: "Save clipboard" }));
